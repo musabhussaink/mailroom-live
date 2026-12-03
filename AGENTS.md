@@ -18,7 +18,7 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 
 ## 2. Learning progress
 
-**Current position: finished Lesson 14.4 (Data models and schemas).**
+**Current position: finished Lesson 14.5 (What a schema holds, and what it lets through).**
 
 | Lesson | Title | Status |
 |---|---|---|
@@ -38,8 +38,8 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 | 14.2 | Types you write down | done |
 | 14.3 | Classes and objects | done |
 | 14.4 | Data models and schemas | done |
-| 14.5 | What a schema holds, and what it lets through | next |
-| 14.6 | Errors as design | |
+| 14.5 | What a schema holds, and what it lets through | done |
+| 14.6 | Errors as design | next |
 | 14.7 | JSON and REST APIs | |
 | 14.8 | Async and await | |
 | 14.9 | Reading SDK-shaped code | |
@@ -47,7 +47,7 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 
 Update this table (and the allowed-concepts list below) whenever Musab finishes a lesson.
 
-## 3. Allowed concepts (taught up to 14.4)
+## 3. Allowed concepts (taught up to 14.5)
 
 Use **only** these in project code:
 
@@ -214,6 +214,26 @@ Use **only** these in project code:
   runs instead, with the error in `error`. Use it only at the edge, to turn a refused
   record into an answer ("rejected, with the reason"); catch only the one error you
   expect, never a bare `except:`, and never use it to hide a problem.
+- **Schema rules as a checklist (14.5):** a schema rule is one of five kinds: a
+  pattern (text must have a shape, e.g. `INV-8301`), a real date (refuses `2026-13-02`
+  and Feb 30), one of a fixed set (a `Literal`), a whole number zero or more (refuses
+  negatives, decimals and `"$4,825.00"`), and may be empty (`str | None`). Read each
+  field's rule against what you would check at the door. A refused record gives one
+  problem per broken rule, each naming the field and the rule.
+- **What a schema can't see (14.5):** a schema checks one record at a time, so a rule
+  that needs other records or other data (e.g. "this vendor is in the vendor list",
+  "no email signs up twice") is written as our own code after the schema. A schema
+  checks shape, not meaning: `48250` cents where `482500` was meant passes, so keep our
+  own totals and tests.
+- **Coercion: what the library fixes before checking (14.5):** Pydantic changes some
+  values before it checks them by default, e.g. the text `"482500"` (even `" 482500 "`)
+  becomes the `int` `482500`; non-number text, blank text and `4825.5` are refused.
+  Zod (TypeScript) refuses text where a number belongs and changes nothing. Before
+  trusting a rule, find out what the library lets through by converting it, and test
+  those values.
+- **JSON Schema (14.5, recognising only):** both libraries can write a schema out as
+  JSON Schema (e.g. the amount rule becomes `"type": "integer", "minimum": 0`). It comes
+  back in Chapter 17 (tool inputs for AI models).
 
 ### Not yet allowed (ask first)
 
