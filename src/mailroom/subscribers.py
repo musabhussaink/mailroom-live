@@ -1,55 +1,75 @@
-# Subscribers and dates: reading the subscribers file, counting in it, and the
-# newsletter's send date.
+# Subscribers and dates: reading the subscribers file into Subscriber records,
+# counting them, and the newsletter's send date.
 # Tested by tests/test_mailroom.py (run with: uv run pytest).
 
+from dataclasses import dataclass
 from datetime import date, timedelta
 
-# Positions of the columns in each line, counting from 0:
-# first_name,last_name,email,group,joined_on,consent
+# Positions of the columns in each line, counting from 0. Only read_subscribers
+# uses them; everything after it reads the Subscriber's named fields.
+FIRST_NAME_COLUMN: int = 0
+LAST_NAME_COLUMN: int = 1
 EMAIL_COLUMN: int = 2
 GROUP_COLUMN: int = 3
 JOINED_ON_COLUMN: int = 4
+CONSENT_COLUMN: int = 5
 
 # What date.weekday() returns for a Monday.
 MONDAY: int = 0
 
 
-def read_subscribers(path: str) -> str:
+# frozen: a subscriber read from the file can't be changed by accident later.
+@dataclass(frozen=True)
+class Subscriber:
+    first_name: str
+    last_name: str
+    email: str
+    group: str
+    joined_on: date
+    consent: str
+
+
+def read_subscribers(path: str) -> list[Subscriber]:
     # "with" closes the file for us as soon as the block ends.
     # utf-8 is stated so the result doesn't depend on the computer's default.
     with open(path, encoding="utf-8") as subscribers_file:
-        return subscribers_file.read()
-
-
-def subscriber_rows(text: str) -> list[list[str]]:
-    lines: list[str] = text.splitlines()
+        lines: list[str] = subscribers_file.read().splitlines()
     # lines[0] is the header (column names), not a subscriber, so skip it.
-    return [line.split(",") for line in lines[1:]]
+    rows: list[list[str]] = [line.split(",") for line in lines[1:]]
+    return [
+        Subscriber(
+            first_name=row[FIRST_NAME_COLUMN],
+            last_name=row[LAST_NAME_COLUMN],
+            email=row[EMAIL_COLUMN],
+            group=row[GROUP_COLUMN],
+            # Turned into a date once, here, so no one after this sees the text.
+            joined_on=date.fromisoformat(row[JOINED_ON_COLUMN]),
+            consent=row[CONSENT_COLUMN],
+        )
+        for row in rows
+    ]
 
 
-def count_emails(text: str) -> int:
-    rows: list[list[str]] = subscriber_rows(text)
-    return len([row for row in rows if row[EMAIL_COLUMN] != ""])
+def count_emails(subscribers: list[Subscriber]) -> int:
+    return len([subscriber for subscriber in subscribers if subscriber.email != ""])
 
 
-def count_in_group(text: str, group: str) -> int:
-    rows: list[list[str]] = subscriber_rows(text)
-    return len([row for row in rows if row[GROUP_COLUMN] == group])
+def count_in_group(subscribers: list[Subscriber], group: str) -> int:
+    return len([subscriber for subscriber in subscribers if subscriber.group == group])
 
 
-def group_counts(text: str) -> dict[str, int]:
+def group_counts(subscribers: list[Subscriber]) -> dict[str, int]:
     # Groups are found in the file, not listed by hand, so a new group shows up
     # in the report without changing this code.
     counts: dict[str, int] = {}
-    for row in subscriber_rows(text):
-        group: str = row[GROUP_COLUMN]
-        counts[group] = counts.get(group, 0) + 1
+    for subscriber in subscribers:
+        counts[subscriber.group] = counts.get(subscriber.group, 0) + 1
     return counts
 
 
-def subscriber_report(text: str) -> str:
-    report: str = "Subscribers: " + str(len(subscriber_rows(text)))
-    counts: dict[str, int] = group_counts(text)
+def subscriber_report(subscribers: list[Subscriber]) -> str:
+    report: str = "Subscribers: " + str(len(subscribers))
+    counts: dict[str, int] = group_counts(subscribers)
     # Alphabetical, so the report comes out in the same order every time.
     for group in sorted(counts):
         report += "\n" + group + ": " + str(counts[group])
@@ -60,21 +80,20 @@ def since_start(run_date: date, days: int) -> date:
     return run_date - timedelta(days=days)
 
 
-def joined_since(text: str, run_date: date, days: int) -> int:
+def joined_since(subscribers: list[Subscriber], run_date: date, days: int) -> int:
     # Both ends count: joining exactly `days` days ago is "in the last N days".
     # A joined_on after the run date is left out: on that day it hasn't happened yet.
     start: date = since_start(run_date, days)
-    rows: list[list[str]] = subscriber_rows(text)
     return len(
         [
-            row
-            for row in rows
-            if start <= date.fromisoformat(row[JOINED_ON_COLUMN]) <= run_date
+            subscriber
+            for subscriber in subscribers
+            if start <= subscriber.joined_on <= run_date
         ]
     )
 
 
-def since_days_report(text: str, run_date: date, days: int) -> str:
+def since_days_report(subscribers: list[Subscriber], run_date: date, days: int) -> str:
     return (
         "Joined in the last "
         + str(days)
@@ -83,7 +102,7 @@ def since_days_report(text: str, run_date: date, days: int) -> str:
         + " to "
         + str(run_date)
         + "): "
-        + str(joined_since(text, run_date, days))
+        + str(joined_since(subscribers, run_date, days))
     )
 
 

@@ -4,7 +4,7 @@
 # Run with: uv run pytest
 
 from mailroom.checks import check_issue
-from mailroom.issue import read_issue
+from mailroom.issue import parse_issue, read_issue
 
 SUBJECT_LINE: str = "Subject: The Steep Club opens Monday"
 PREVIEW_LINE: str = "Preview: Your monthly tea box, chosen by our blenders."
@@ -50,12 +50,12 @@ def test_check_issue_says_preview_too_long_at_91_characters() -> None:
         LINK_LINES,
         FOOTER,
     )
-    assert check_issue(issue_text) == ["Preview: too long"]
+    assert check_issue(parse_issue(issue_text)) == ["Preview: too long"]
 
 
 def test_check_issue_says_greeting_has_no_first_name() -> None:
     issue_text: str = make_issue(PREVIEW_LINE, "Hi there,", LINK_LINES, FOOTER)
-    assert check_issue(issue_text) == ["Greeting: no {{first_name}}"]
+    assert check_issue(parse_issue(issue_text)) == ["Greeting: no {{first_name}}"]
 
 
 def test_check_issue_says_two_links_found_counting_an_http_link() -> None:
@@ -64,9 +64,9 @@ def test_check_issue_says_two_links_found_counting_an_http_link() -> None:
         + "[See the teas](http://kettlebird.example/teas)"
     )
     issue_text: str = make_issue(PREVIEW_LINE, GREETING_LINE, two_links, FOOTER)
-    assert check_issue(issue_text) == ["Link: 2 found, need exactly 1"]
+    assert check_issue(parse_issue(issue_text)) == ["Link: 2 found, need exactly 1"]
 
 
 def test_check_issue_says_greeting_and_footer_when_both_are_missing() -> None:
     issue_text: str = make_issue(PREVIEW_LINE, "", LINK_LINES, "")
-    assert check_issue(issue_text) == ["Greeting: no {{first_name}}", "Footer: missing"]
+    assert check_issue(parse_issue(issue_text)) == ["Greeting: no {{first_name}}", "Footer: missing"]

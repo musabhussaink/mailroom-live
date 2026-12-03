@@ -5,6 +5,7 @@ from datetime import date
 
 from mailroom.commands import option_value
 from mailroom.subscribers import (
+    Subscriber,
     count_emails,
     count_in_group,
     joined_since,
@@ -15,33 +16,39 @@ from mailroom.subscribers import (
 )
 
 # The path is relative to the project folder, so run pytest from there.
-subscribers_text: str = read_subscribers("data/subscribers.csv")
+subscribers: list[Subscriber] = read_subscribers("data/subscribers.csv")
 
 # Every date test uses a fixed run date, never today's, so it gives the same answer
 # whenever it runs. Expected results are written down in notes/predictions.md.
 run_date: date = date.fromisoformat("2026-11-20")
 
-header: str = "first_name,last_name,email,group,joined_on,consent\n"
-
-
-def one_subscriber(joined_on: str) -> str:
-    # A one-subscriber file, so a boundary test checks only that one date.
-    return header + "Test,Person,test@example.com,tea-curious," + joined_on + ",test"
+def one_subscriber(joined_on: str) -> list[Subscriber]:
+    # A one-subscriber list, so a boundary test checks only that one date.
+    return [
+        Subscriber(
+            first_name="Test",
+            last_name="Person",
+            email="test@example.com",
+            group="tea-curious",
+            joined_on=date.fromisoformat(joined_on),
+            consent="test",
+        )
+    ]
 
 
 # --- Reading and counting subscribers
 
 
-def test_read_subscribers_returns_one_piece_of_text() -> None:
-    assert type(subscribers_text) == str
+def test_read_subscribers_returns_subscriber_records() -> None:
+    assert type(subscribers[0]) == Subscriber
 
 
 def test_count_emails_counts_one_per_subscriber_not_the_header() -> None:
-    assert count_emails(subscribers_text) == 24
+    assert count_emails(subscribers) == 24
 
 
 def test_count_in_group_counts_only_that_group() -> None:
-    assert count_in_group(subscribers_text, "daily-drinkers") == 8
+    assert count_in_group(subscribers, "daily-drinkers") == 8
 
 
 def test_subscriber_report_shows_total_then_groups_alphabetically() -> None:
@@ -51,7 +58,7 @@ def test_subscriber_report_shows_total_then_groups_alphabetically() -> None:
         + "gift-buyers: 8\n"
         + "tea-curious: 8"
     )
-    assert subscriber_report(subscribers_text) == expected_report
+    assert subscriber_report(subscribers) == expected_report
 
 
 # --- Joined in the last N days
@@ -59,18 +66,18 @@ def test_subscriber_report_shows_total_then_groups_alphabetically() -> None:
 
 def test_joined_since_counts_subscribers_in_the_last_30_days() -> None:
     # 2026-10-21 to 2026-11-20, both ends included.
-    assert joined_since(subscribers_text, run_date, 30) == 7
+    assert joined_since(subscribers, run_date, 30) == 7
 
 
 def test_joined_since_with_the_run_date_as_text() -> None:
     # The run date arrives as text, so it is turned into a date before the call:
     # joined_since takes a date, and the type hint is the contract.
-    assert joined_since(subscribers_text, date.fromisoformat("2026-11-20"), 30) == 7
+    assert joined_since(subscribers, date.fromisoformat("2026-11-20"), 30) == 7
 
 
 def test_since_days_report_shows_the_date_range_and_count() -> None:
     assert (
-        since_days_report(subscribers_text, run_date, 30)
+        since_days_report(subscribers, run_date, 30)
         == "Joined in the last 30 days (2026-10-21 to 2026-11-20): 7"
     )
 

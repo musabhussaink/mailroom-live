@@ -18,7 +18,7 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 
 ## 2. Learning progress
 
-**Current position: finished Lesson 14.2 (Types you write down).**
+**Current position: finished Lesson 14.3 (Classes and objects).**
 
 | Lesson | Title | Status |
 |---|---|---|
@@ -36,8 +36,8 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 | 13.12 | Judgment | done |
 | 14.1 | Modules and packages | done |
 | 14.2 | Types you write down | done |
-| 14.3 | Classes and objects | next |
-| 14.4 | Data models and schemas | |
+| 14.3 | Classes and objects | done |
+| 14.4 | Data models and schemas | next |
 | 14.5 | What a schema holds, and what it lets through | |
 | 14.6 | Errors as design | |
 | 14.7 | JSON and REST APIs | |
@@ -47,7 +47,7 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 
 Update this table (and the allowed-concepts list below) whenever Musab finishes a lesson.
 
-## 3. Allowed concepts (taught up to 14.2)
+## 3. Allowed concepts (taught up to 14.3)
 
 Use **only** these in project code:
 
@@ -94,8 +94,8 @@ Use **only** these in project code:
 - **Importing our own files:** `from mailroom.subscribers import read_subscribers` (only
   our own project files, nothing else).
 - **Command-line words:** `import sys` and `sys.argv` (a list: `[0]` is the file that
-  was run, `[1]` onwards are the words typed after it). `sys`, `datetime` and (from 14.2)
-  `typing` are the only modules from outside the project allowed so far.
+  was run, `[1]` onwards are the words typed after it). `sys`, `datetime`, (from 14.2)
+  `typing` and `dataclasses` are the only modules from outside the project allowed so far.
 - **Exit codes:** `sys.exit(1)` stops the program at once and hands the shell an exit
   code: `0` means fine, anything else means a problem (scripts and CI read it).
   `echo $?` shows the last command's exit code. Only the CLI (`commands.main`) exits.
@@ -150,17 +150,49 @@ Use **only** these in project code:
   allowed values), and let the type checker check every line after that.
 - **For recognising only (14.2):** `cast(Terms, text)` tells the checker to believe the text
   without looking — the run can still go wrong (e.g. a `KeyError`), so never use it to make
-  Pyright quiet. A record type with `@dataclass(frozen=True)` (a record that can't change
-  once made) waits for 14.3. TypeScript's `type X = {...}`, `"a" | "b"`, `Record<K, V>`,
+  Pyright quiet. TypeScript's `type X = {...}`, `"a" | "b"`, `Record<K, V>`,
   `text is Terms` and `as Terms` are the TypeScript twins.
+- **Classes and objects (14.3):** a class is a blueprint for one kind of thing
+  (`class Invoice:`); an object (instance) is one thing built from it
+  (`first = Invoice("INV-1", 120000)`), and each object keeps its own data.
+- **Fields and the constructor (14.3):** fields are the data each object holds
+  (`number`, `cents`). The constructor `def __init__(self, number: str, cents: int) -> None:`
+  runs when an object is built and fills the fields (`self.cents = cents`). Fields get type
+  labels like everything else, so Pyright strict stays clean.
+- **Methods and `self` (14.3):** a method is a function inside the class that works on the
+  object's data, e.g. `def needs_second_approver(self) -> bool: return self.cents > 500000`.
+  `self` is the object the method was called on (`first.needs_second_approver()`).
+  Check the exact boundary: 500000 cents is *not* over the limit.
+- **Private fields (14.3):** a leading underscore (`self._by_id`) means "only this class's
+  own methods use it"; other code calls the methods instead.
+- **Composition over inheritance (14.3):** a class may hold another object as a field and
+  use it ("has a"), e.g. `book.vendors.name("V005")`. Prefer this. Inheritance
+  (`class InvoiceBook(VendorDirectory):`, "is a kind of") is **for recognising only**; when
+  you see it, ask whether "is a kind of" is really true.
+- **Reading a class (14.3):** read a class you didn't write by its fields and the
+  one-sentence job of each method. TypeScript's `class`, `constructor`, `this`, `#private`
+  fields, `extends` and `new` are the TypeScript twins.
+- **Dataclasses (added with Musab's go-ahead, not from a lesson):**
+  `from dataclasses import dataclass`, then `@dataclass(frozen=True)` on a class that only
+  lists typed fields (`email: str`, `joined_on: date`). Python writes the `__init__`, a
+  readable print form and `==` (field by field). `frozen=True` means a field can't be
+  changed once the object is made (changing one stops with an error). Used for records
+  such as `Subscriber`; a class with its own methods (like `Issue`) is written by hand.
+- **Building an object with named words:** `Subscriber(first_name="Ayesha", ...)` names
+  each field, so the order can't be mixed up (like `timedelta(days=15)`).
+- **`is None` (added with this change):** `x is None` / `x is not None` is how Python
+  checks for `None`; after the check, Pyright knows `x` is a `str`.
+- **Replacing text (added with this change):** `text.replace("{{first_name}}", "Ayesha")`
+  gives a new `str` with every match swapped; the original `text` is unchanged.
 
 ### Not yet allowed (ask first)
 
 Not taught yet, so **do not use** without Musab's go-ahead: f-strings, `import` of
-anything outside the project other than `sys`, `datetime` and `typing.Literal`, `pathlib`,
-file writing, `datetime.now()`, `strftime` / `strptime`, timezones, `try` / `except`,
-`cast`, classes, dataclasses, third-party libraries, pytest features beyond
-plain test functions and `assert` (fixtures, `parametrize`, `pytest.raises`).
+anything outside the project other than `sys`, `datetime`, `typing.Literal` and
+`dataclasses.dataclass`, `pathlib`, file writing, `datetime.now()`, `strftime` /
+`strptime`, timezones, `try` / `except`, `cast`, inheritance (writing
+`class X(Parent):`), third-party libraries, pytest features beyond plain test functions
+and `assert` (fixtures, `parametrize`, `pytest.raises`).
 
 **Rule:** if something new would genuinely help, **stop and name it in one line**
 (e.g. "This would be easier with f-strings — want to learn them now?"). Musab decides.
@@ -290,12 +322,13 @@ mailroom-live/
 ├── src/
 │   └── mailroom/             # the package: one module per job
 │       ├── __init__.py       # marks the folder as a package
-│       ├── subscribers.py    # subscribers and dates (reading, counting, next send)
-│       ├── issue.py          # reading an issue file
+│       ├── subscribers.py    # Subscriber records and dates (reading, counting, next send)
+│       ├── issue.py          # the Issue class: reading an issue file, personalize()
 │       ├── checks.py         # the rules in docs/email-rules.md
 │       └── commands.py       # the command line: the only module that prints
 ├── tests/
 │   ├── test_mailroom.py      # subscribers, dates and option_value (uv run pytest)
+│   ├── test_issue.py         # the Issue class: its links and personalize()
 │   ├── test_check_subject.py # the Subject line rule
 │   └── test_check_issue.py   # every rule in docs/email-rules.md together
 ├── docs/
@@ -326,6 +359,12 @@ lesson calls for them.
 - **One module per job.** Each file in `src/mailroom/` does one job (subscribers and
   dates, the issue, the checks, the commands). New code goes in the module whose job it
   is; a new job gets a new module.
+- **Pass Subscriber and Issue objects around, never raw rows or raw text.** Only the
+  reading code (`read_subscribers` in `subscribers.py`, `parse_issue` / `read_issue` in
+  `issue.py`) looks at columns or raw lines. Every other function takes a
+  `list[Subscriber]` or an `Issue` and reads named fields (`subscriber.group`,
+  `issue.links`). Why: a typo in a field name is caught by Pyright before the program
+  runs, and column positions live in one place.
 - **Only the commands module prints.** `commands.py` is the only place that calls
   `print(...)` (and `sys.exit(...)`). Every other module returns values, so the tests can
   check them.

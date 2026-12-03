@@ -8,6 +8,7 @@ from datetime import date
 from mailroom.checks import check_issue
 from mailroom.issue import read_issue
 from mailroom.subscribers import (
+    Subscriber,
     next_send,
     read_subscribers,
     since_days_report,
@@ -48,12 +49,12 @@ def main() -> None:
         run_date = date.fromisoformat(run_date_text)
 
     if command == "subscribers":
-        subscribers_text: str = read_subscribers("data/subscribers.csv")
+        subscribers: list[Subscriber] = read_subscribers("data/subscribers.csv")
         since_days_text: str = option_value(args, "--since-days")
         if since_days_text == "":
-            print(subscriber_report(subscribers_text))
+            print(subscriber_report(subscribers))
         else:
-            print(since_days_report(subscribers_text, run_date, int(since_days_text)))
+            print(since_days_report(subscribers, run_date, int(since_days_text)))
     elif command == "next-send":
         print("Next send: " + str(next_send(run_date)))
     elif command == "check" and len(args) > 2:
