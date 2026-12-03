@@ -3,11 +3,22 @@
 # Run directly for a report: uv run mailroom.py subscribers
 
 import sys
+from datetime import date, timedelta
 
 # Positions of the columns in each line, counting from 0:
 # first_name,last_name,email,group,joined_on,consent
 EMAIL_COLUMN: int = 2
 GROUP_COLUMN: int = 3
+JOINED_ON_COLUMN: int = 4
+
+# What date.weekday() returns for a Monday.
+MONDAY: int = 0
+
+USAGE: str = (
+    "Usage:\n"
+    + "  uv run mailroom.py subscribers [--since-days N] [--run-date YYYY-MM-DD]\n"
+    + "  uv run mailroom.py next-send [--run-date YYYY-MM-DD]"
+)
 
 
 def read_subscribers(path: str) -> str:
@@ -52,8 +63,85 @@ def subscriber_report(text: str) -> str:
     return report
 
 
+def since_start(run_date: date, days: int) -> date:
+    return run_date - timedelta(days=days)
+
+
+def joined_since(text: str, run_date: date, days: int) -> int:
+    # Both ends count: joining exactly `days` days ago is "in the last N days".
+    # A joined_on after the run date is left out: on that day it hasn't happened yet.
+    start: date = since_start(run_date, days)
+    rows: list[list[str]] = subscriber_rows(text)
+    return len(
+        [
+            row
+            for row in rows
+            if start <= date.fromisoformat(row[JOINED_ON_COLUMN]) <= run_date
+        ]
+    )
+
+
+def since_days_report(text: str, run_date: date, days: int) -> str:
+    return (
+        "Joined in the last "
+        + str(days)
+        + " days ("
+        + str(since_start(run_date, days))
+        + " to "
+        + str(run_date)
+        + "): "
+        + str(joined_since(text, run_date, days))
+    )
+
+
+def first_of_next_month(run_date: date) -> date:
+    # December has no month 13: the next month is January of the next year.
+    if run_date.month == 12:
+        return date(run_date.year + 1, 1, 1)
+    return date(run_date.year, run_date.month + 1, 1)
+
+
+def next_send(run_date: date) -> date:
+    # Always the first Monday of the *next* month, even when run_date is itself a
+    # first Monday: that send is happening today, so the next one is a month on.
+    send_date: date = first_of_next_month(run_date)
+    while send_date.weekday() != MONDAY:
+        send_date += timedelta(days=1)
+    return send_date
+
+
+def option_value(args: list[str], name: str) -> str:
+    # The word typed after an option like --run-date. "" means it wasn't typed,
+    # so the caller can pick a default.
+    if name in args:
+        position: int = args.index(name)
+        if position + 1 < len(args):
+            return args[position + 1]
+    return ""
+
+
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "subscribers":
-        print(subscriber_report(read_subscribers("data/subscribers.csv")))
+    args: list[str] = sys.argv
+    command: str = ""
+    if len(args) > 1:
+        command = args[1]
+
+    # The only place that reads the clock. Everything above gets the run date
+    # passed in, so checks.py can use fixed dates that never go stale.
+    run_date_text: str = option_value(args, "--run-date")
+    if run_date_text == "":
+        run_date: date = date.today()
     else:
-        print("Usage: uv run mailroom.py subscribers")
+        run_date = date.fromisoformat(run_date_text)
+
+    if command == "subscribers":
+        subscribers_text: str = read_subscribers("data/subscribers.csv")
+        since_days_text: str = option_value(args, "--since-days")
+        if since_days_text == "":
+            print(subscriber_report(subscribers_text))
+        else:
+            print(since_days_report(subscribers_text, run_date, int(since_days_text)))
+    elif command == "next-send":
+        print("Next send: " + str(next_send(run_date)))
+    else:
+        print(USAGE)

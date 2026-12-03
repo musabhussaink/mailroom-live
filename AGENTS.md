@@ -16,7 +16,7 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 
 ## 2. Learning progress
 
-**Current position: finished Lesson 13.7 (Lists and dictionaries).**
+**Current position: finished Lesson 13.9 (Dates).**
 
 | Lesson | Title | Status |
 |---|---|---|
@@ -27,15 +27,15 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 | 13.5 | Two conditions, empty values and while loops | done |
 | 13.6 | Functions: the signature is the contract | done |
 | 13.7 | Lists and dictionaries | done |
-| 13.8 | Text from a file | next |
-| 13.9 | Dates | not yet |
-| 13.10 | When it breaks: reading an error | not yet |
+| 13.8 | Text from a file | done |
+| 13.9 | Dates | done |
+| 13.10 | When it breaks: reading an error | next |
 | 13.11 | Tests first: the TDG loop | not yet |
 | 13.12 | Judgment | not yet |
 
 Update this table (and the allowed-concepts list below) whenever Musab finishes a lesson.
 
-## 3. Allowed concepts (taught up to 13.7)
+## 3. Allowed concepts (taught up to 13.9)
 
 Use **only** these in project code:
 
@@ -55,15 +55,33 @@ Use **only** these in project code:
   `sorted(..., key=..., reverse=True)`, `lambda` as a sort key.
 - **Dictionaries:** `dict[str, str]` etc., `d["key"]`, `KeyError`, `d.get(key, default)`,
   records as dictionaries.
-- **Reading a file (13.8, started):** `with open(path, encoding="utf-8") as f:` and
-  `f.read()` to get the whole file as one `str`.
+- **Reading a file (13.8):** `with open(path, encoding="utf-8") as f:` and
+  `f.read()` to get the whole file as one `str`. (The lesson's
+  `Path(...).read_text(encoding="utf-8")` is for recognising only; we use `open`.)
 - **Splitting text:** `text.splitlines()` (one `str` per line), `line.split(",")`
   (one `str` per column), slicing `lines[1:]` (everything from index 1 on).
+- **Cleaning text (13.8):** `text.strip()` removes blank space from both ends, including
+  the invisible `\r` that Windows line endings leave behind (`"open\r" != "open"`).
+- **Dates (13.9):** `from datetime import date, timedelta`. `date.fromisoformat("2026-11-06")`
+  turns ISO text (year first) into a `date`; `d + timedelta(days=15)` adds days and handles
+  month ends, year ends and leap years; compare dates with `< <= ==`. ISO text also sorts in
+  calendar order, other formats (`"3/10/2027"`) do not. A `date` is a calendar day; a
+  `datetime` is a moment that can shift with timezones — prefer `date` for day-level work.
+  Check edge cases: month end, year end, leap year.
+- **More dates (taught with the date commands):** `date(2026, 12, 1)` builds a date from
+  three `int`s; `d.year` / `d.month` read parts back (no zero padding when printed);
+  `d.weekday()` gives the day of the week as an `int` (Monday is 0, Sunday is 6);
+  `d - timedelta(days=30)` subtracts days; `date.today()` reads the clock — **CLI only**
+  (see the date rule in section 8).
+- **Ranges:** chained comparison `start <= x <= end` (True only when `x` is between, ends
+  included).
+- **Finding words in a list:** `x in some_list` (`True`/`False`) and `some_list.index(x)`
+  (the position; raises `ValueError` if `x` is missing, so check with `in` first).
 - **Importing our own files:** `from mailroom import read_subscribers` (only our own
   project files, nothing else).
 - **Command-line words:** `import sys` and `sys.argv` (a list: `[0]` is the file that
-  was run, `[1]` onwards are the words typed after it). `sys` is the only module from
-  outside the project allowed so far.
+  was run, `[1]` onwards are the words typed after it). `sys` and `datetime` are the only
+  modules from outside the project allowed so far.
 - **The main guard:** `if __name__ == "__main__":` — code inside runs only when the file
   is run directly, not when another file imports it.
 - **Errors seen so far (reading only):** `TypeError`, `ValueError`, `KeyError`,
@@ -72,7 +90,8 @@ Use **only** these in project code:
 ### Not yet allowed (ask first)
 
 Not taught yet, so **do not use** without Musab's go-ahead: f-strings, `import` of
-anything outside the project other than `sys`, file writing, dates, `try` / `except`,
+anything outside the project other than `sys` and `datetime`, `pathlib`, file writing,
+`datetime.now()`, `strftime` / `strptime`, timezones, `try` / `except`,
 `pytest`, classes, dataclasses, modules/packages, third-party libraries.
 
 **Rule:** if something new would genuinely help, **stop and name it in one line**
@@ -120,6 +139,10 @@ uv run python main.py        # run the program
 |---|---|
 | Run the program | `uv run python main.py` |
 | Run any file | `uv run python path/to/file.py` |
+| Subscriber report | `uv run python mailroom.py subscribers` |
+| Joined in the last N days | `uv run python mailroom.py subscribers --since-days 30 [--run-date 2026-11-20]` |
+| Next newsletter send | `uv run python mailroom.py next-send [--run-date 2026-11-20]` |
+| Run the checks | `uv run python checks.py` |
 | Type check (strict) | `uv run pyright` |
 | Add a dev tool | `uv add --dev <name>` (ask first) |
 | Git: see changes | `git status`, `git diff`, `git log --oneline` |
@@ -139,10 +162,12 @@ mailroom-live/
 ├── AGENTS.md         # this file: rules, progress, commands
 ├── README.md         # short human intro
 ├── main.py           # entry point (run with uv run python main.py)
-├── mailroom.py       # the mailroom's logic (reading and counting subscribers)
+├── mailroom.py       # the mailroom's logic + its command line (subscribers, next-send)
 ├── checks.py         # assert checks for mailroom.py (uv run python checks.py)
 ├── data/
 │   └── subscribers.csv
+├── notes/
+│   └── predictions.md  # decisions and expected results, written before the code
 ├── pyproject.toml    # project info + Pyright strict setting + dev tools
 ├── uv.lock           # exact versions (commit it, never edit by hand)
 ├── .python-version   # pins Python 3.14 for uv
@@ -159,6 +184,11 @@ lesson calls for them.
 - Clear names in `snake_case` (`letter_count`, not `lc`). Small functions that do one
   thing.
 - Money is always whole cents in an `int`.
+- **Dates: only the CLI may read today's date.** `date.today()` is called only inside the
+  `if __name__ == "__main__":` block, and only when `--run-date` isn't given. Every
+  function that needs "today" takes a `run_date: date` parameter instead. Never read the
+  system date inside business logic. Why: a function that reads the clock gives a
+  different answer tomorrow, so its checks can't use fixed expected results.
 - Comments explain *why*, not *what*.
 - No dead or commented-out code.
 - Dependencies: only `pyright` (dev). Don't add any other without asking and explaining.
