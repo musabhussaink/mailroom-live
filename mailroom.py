@@ -14,6 +14,10 @@ JOINED_ON_COLUMN: int = 4
 # What date.weekday() returns for a Monday.
 MONDAY: int = 0
 
+# docs/email-rules.md: an issue starts with "Subject: ..." of 50 characters or fewer.
+SUBJECT_PREFIX: str = "Subject:"
+SUBJECT_MAX_LENGTH: int = 50
+
 USAGE: str = (
     "Usage:\n"
     + "  uv run mailroom.py subscribers [--since-days N] [--run-date YYYY-MM-DD]\n"
@@ -108,6 +112,22 @@ def next_send(run_date: date) -> date:
     while send_date.weekday() != MONDAY:
         send_date += timedelta(days=1)
     return send_date
+
+
+def check_subject(issue_text: str) -> list[str]:
+    # A list of problems, so a fine subject gives [] and later rules can add more.
+    lines: list[str] = issue_text.splitlines()
+    # The rules say the issue *starts* with the Subject line, so only line 0 counts.
+    if len(lines) == 0 or lines[0][: len(SUBJECT_PREFIX)] != SUBJECT_PREFIX:
+        return ["missing"]
+    # strip() so a subject of only spaces counts as empty, and the space after
+    # "Subject:" isn't counted towards the 50 characters.
+    subject: str = lines[0][len(SUBJECT_PREFIX) :].strip()
+    if subject == "":
+        return ["empty"]
+    if len(subject) > SUBJECT_MAX_LENGTH:
+        return ["too long"]
+    return []
 
 
 def option_value(args: list[str], name: str) -> str:

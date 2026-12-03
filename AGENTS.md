@@ -60,6 +60,8 @@ Use **only** these in project code:
   `Path(...).read_text(encoding="utf-8")` is for recognising only; we use `open`.)
 - **Splitting text:** `text.splitlines()` (one `str` per line), `line.split(",")`
   (one `str` per column), slicing `lines[1:]` (everything from index 1 on).
+- **Slicing a string:** works like list slicing, but on the letters of one `str`:
+  `line[:8]` is the first 8 letters, `line[8:]` is everything from letter 8 on.
 - **Cleaning text (13.8):** `text.strip()` removes blank space from both ends, including
   the invisible `\r` that Windows line endings leave behind (`"open\r" != "open"`).
 - **Dates (13.9):** `from datetime import date, timedelta`. `date.fromisoformat("2026-11-06")`
@@ -157,10 +159,10 @@ dates; empty input) and at least one input that must be rejected.
 
 Agent rules for tests:
 
-- **Musab decides every expected result.** The agent may *suggest* edge cases, never the
-  answers.
-- **Never change a test to make it pass.** If the code fails, fix the code. A test changes
-  only when Musab decides the test itself was wrong.
+- **Musab decides the test cases and their answers.** The agent may *suggest* edge
+  cases, never the answers. If an answer looks wrong, stop and tell Musab.
+- **Never change an expected answer to make a test pass.** If the code fails, fix the
+  code. A test changes only when Musab decides the test itself was wrong.
 - A test that passes before the code exists tests nothing — say so and stop.
 - **Passing is evidence, not proof.** Still read the lines that carry a rule before
   accepting the code.
