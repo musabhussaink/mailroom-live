@@ -8,7 +8,9 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 - **mailroom-live** is a **personal learning project**. Musab is learning programming
   fundamentals by building a small "mailroom" program in Python, step by step.
 - Course: Agent Factory — *Programming Fundamentals in the AI Era* (Chapter 13)
-  <https://agentfactory.panaversity.org/building-ai-workers/programming-fundamentals/>
+  <https://agentfactory.panaversity.org/building-ai-workers/programming-fundamentals/>,
+  then *Structuring Programs in the AI Era: Objects, Data and Async* (Chapter 14)
+  <https://agentfactory.panaversity.org/building-ai-workers/structuring-programs/>
 - The goal is **understanding**, not output. A small program Musab can explain line by
   line beats a big one Musab can't.
 - What the mailroom program will do is decided by Musab, one feature at a time. Nothing
@@ -16,7 +18,7 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 
 ## 2. Learning progress
 
-**Current position: finished Lesson 13.11 (Tests first: the TDG loop).**
+**Current position: finished Lesson 14.1 (Modules and packages).**
 
 | Lesson | Title | Status |
 |---|---|---|
@@ -31,11 +33,21 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 | 13.9 | Dates | done |
 | 13.10 | When it breaks: reading an error | done |
 | 13.11 | Tests first: the TDG loop | done |
-| 13.12 | Judgment | next |
+| 13.12 | Judgment | done |
+| 14.1 | Modules and packages | done |
+| 14.2 | Types you write down | next |
+| 14.3 | Classes and objects | |
+| 14.4 | Data models and schemas | |
+| 14.5 | What a schema holds, and what it lets through | |
+| 14.6 | Errors as design | |
+| 14.7 | JSON and REST APIs | |
+| 14.8 | Async and await | |
+| 14.9 | Reading SDK-shaped code | |
+| 14.10 | How today's tools realize it | |
 
 Update this table (and the allowed-concepts list below) whenever Musab finishes a lesson.
 
-## 3. Allowed concepts (taught up to 13.11)
+## 3. Allowed concepts (taught up to 14.1)
 
 Use **only** these in project code:
 
@@ -110,13 +122,26 @@ Use **only** these in project code:
   (a call that must stop with an error) is for recognising only, since we don't raise
   errors yet. `git diff <commit> -- tests/` shows whether the tests changed since they
   were committed (it must print nothing).
+- **Modules (14.1):** a module is one `.py` file with one job. Any name at the top level
+  of a file (outside functions) can be imported by another file; our own files are
+  imported by name without `.py` (`from mailroom import read_subscribers`). Splitting code
+  into more of our own modules is allowed — one job per file.
+- **Packages and dependencies (14.1):** a package is code from outside the project
+  (named on pypi.org, e.g. `pydantic`); some modules, like `datetime` and `sys`, come with
+  Python. Dependencies are listed in `pyproject.toml`, their exact versions are pinned in
+  the lock file `uv.lock`, and `uv sync` installs them. (npm's `package.json` /
+  `package-lock.json` / `npm ci` are the TypeScript twins — for recognising only.)
+- **The import graph (14.1):** a picture of which file imports which. Edges are files
+  where data comes in from outside (e.g. reading `data/subscribers.csv`); foundations are
+  files many others import, so they are tested hardest. A file nothing imports is either
+  an entry point (`main.py`) or dead code.
 
 ### Not yet allowed (ask first)
 
 Not taught yet, so **do not use** without Musab's go-ahead: f-strings, `import` of
 anything outside the project other than `sys` and `datetime`, `pathlib`, file writing,
 `datetime.now()`, `strftime` / `strptime`, timezones, `try` / `except`,
-classes, dataclasses, modules/packages, third-party libraries, pytest features beyond
+classes, dataclasses, packages (folders of modules), third-party libraries, pytest features beyond
 plain test functions and `assert` (fixtures, `parametrize`, `pytest.raises`).
 
 **Rule:** if something new would genuinely help, **stop and name it in one line**
@@ -147,6 +172,13 @@ Agent rules that come with it:
   dumping large files.
 - Never change a check/test to make it pass. If a check looks wrong, explain and ask.
 - Ask before acting (file edits, commands, git operations).
+- **Read the import graph before the functions (14.1).** When reading code, first mark
+  where data comes in from outside, then read the foundations, then the rest.
+- **Approve a package only after checking it (14.1).** Before suggesting any new
+  dependency, answer three questions: Is the name spelled exactly right? Is it the real,
+  well-known package and not a look-alike? Is it needed at all? Show its pypi.org page
+  and say what the project would use it for. Before any install command, list exactly
+  which packages it will install so Musab can compare names before approving.
 
 ### Tests first: the TDG loop (13.11)
 
