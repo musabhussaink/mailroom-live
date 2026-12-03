@@ -1,0 +1,9 @@
+# Python
+__pycache__/
+*.py[oc]
+
+# uv virtual environment
+.venv/
+
+# macOS
+.DS_Store

@@ -1,0 +1,18 @@
+[project]
+name = "mailroom-live"
+version = "0.1.0"
+description = "A learning project: building a mailroom program step by step with PRIMM-AI+."
+readme = "README.md"
+authors = [
+    { name = "musabhussaink", email = "musab.hussaink@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = []
+
+[tool.pyright]
+typeCheckingMode = "strict"
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.414",
+]
