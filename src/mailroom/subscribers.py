@@ -22,6 +22,9 @@ MONDAY: int = 0
 
 Group = Literal["tea-curious", "gift-buyers", "daily-drinkers"]
 
+# New signups are accepted only from this email domain.
+ALLOWED_DOMAIN: str = "example.com"
+
 
 # The schema and the data model in one place: each field's type is its rule,
 # and model_validate refuses any row that breaks one.
@@ -87,10 +90,27 @@ def rejection_reason(error: ValidationError) -> str:
     return reason
 
 
-def check_signup(line: str) -> SignupResult:
+def our_rules_reason(subscriber: Subscriber, run_date: date) -> str:
+    # The model checks each field's shape; these check what the values mean for
+    # us. The date rule needs run_date, which the row doesn't carry, so it can't
+    # live in the model. "" means both rules pass.
+    reason: str = ""
+    # Compare the whole domain: "@example.com" in email would also let
+    # example.com.evil.net through.
+    if subscriber.email.split("@")[1] != ALLOWED_DOMAIN:
+        reason = "email: must be an @" + ALLOWED_DOMAIN + " address"
+    # Joining on the run date itself has already happened, so it is allowed.
+    if subscriber.joined_on > run_date:
+        if reason != "":
+            reason += "; "
+        reason += "joined_on: after the run date"
+    return reason
+
+
+def check_signup(line: str, run_date: date) -> SignupResult:
     fields: dict[str, str] = row_fields(line)
     try:
-        Subscriber.model_validate(fields)
+        subscriber: Subscriber = Subscriber.model_validate(fields)
     except ValidationError as error:
         # A refused row is an answer, not a crash: report it and go on.
         return SignupResult(
@@ -99,16 +119,18 @@ def check_signup(line: str) -> SignupResult:
             accepted=False,
             reason=rejection_reason(error),
         )
+    # Our rules run only on rows the model accepted, so joined_on is a real date.
+    reason: str = our_rules_reason(subscriber, run_date)
     return SignupResult(
         first_name=fields["first_name"],
         last_name=fields["last_name"],
-        accepted=True,
-        reason="",
+        accepted=reason == "",
+        reason=reason,
     )
 
 
-def read_signups(path: str) -> list[SignupResult]:
-    return [check_signup(line) for line in data_lines(path)]
+def read_signups(path: str, run_date: date) -> list[SignupResult]:
+    return [check_signup(line, run_date) for line in data_lines(path)]
 
 
 def count_emails(subscribers: list[Subscriber]) -> int:

@@ -349,7 +349,7 @@ uv run mailroom              # run the program (prints its usage)
 | Joined in the last N days | `uv run mailroom subscribers --since-days 30 [--run-date 2026-11-20]` |
 | Next newsletter send | `uv run mailroom next-send [--run-date 2026-11-20]` |
 | Check an issue against `docs/email-rules.md` | `uv run mailroom check docs/issue-01.md` (prints each problem and exits 1, or prints `OK` and exits 0) |
-| Import new signups | `uv run mailroom import data/new-signups.csv` (prints each row as `accepted` or `rejected (reason)`) |
+| Import new signups | `uv run mailroom import data/new-signups.csv [--run-date 2026-11-20]` (prints each row as `accepted` or `rejected (reason)`) |
 | Run the tests | `uv run pytest` (add `-v` to see each test's name) |
 | Type check (strict) | `uv run pyright` |
 | Add a dev tool | `uv add --dev <name>` (ask first) |
@@ -417,6 +417,13 @@ lesson calls for them.
   (or the matching model) right where it comes in. Code after that uses only what the
   model hands back. A refused row is either reported (`mailroom import`) or stops the
   program (`read_subscribers`); it is never passed on, never patched with a made-up value.
+- **The model checks the shape. Our own rules check the meaning.** The model holds only
+  rules that one row can answer on its own and that never change with the day (a real
+  email, one of our groups, a real date, consent given). Rules about what a value means
+  for us go in our own code after the model, on the record it hands back: e.g.
+  `our_rules_reason` in `subscribers.py` refuses an email outside `@example.com` and a
+  `joined_on` after the run date. The date rule can't live in the model: the row doesn't
+  carry the run date, and the model must not read the clock.
 - **Pass Subscriber and Issue objects around, never raw rows or raw text.** Only the
   reading code (`row_fields` / `read_subscribers` / `read_signups` in `subscribers.py`, `parse_issue` / `read_issue` in
   `issue.py`) looks at columns or raw lines. Every other function takes a

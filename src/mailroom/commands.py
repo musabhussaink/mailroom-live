@@ -22,7 +22,7 @@ USAGE: str = (
     + "  uv run mailroom subscribers [--since-days N] [--run-date YYYY-MM-DD]\n"
     + "  uv run mailroom next-send [--run-date YYYY-MM-DD]\n"
     + "  uv run mailroom check <issue file>\n"
-    + "  uv run mailroom import <signups file>"
+    + "  uv run mailroom import <signups file> [--run-date YYYY-MM-DD]"
 )
 
 
@@ -69,7 +69,7 @@ def main() -> None:
             sys.exit(1)
         print("OK")
     elif command == "import" and len(args) > 2:
-        results: list[SignupResult] = read_signups(args[2])
+        results: list[SignupResult] = read_signups(args[2], run_date)
         for result in results:
             name: str = result.first_name + " " + result.last_name
             if result.accepted:
