@@ -91,14 +91,14 @@ Use **only** these in project code:
   included).
 - **Finding words in a list:** `x in some_list` (`True`/`False`) and `some_list.index(x)`
   (the position; raises `ValueError` if `x` is missing, so check with `in` first).
-- **Importing our own files:** `from mailroom import read_subscribers` (only our own
-  project files, nothing else).
+- **Importing our own files:** `from mailroom.subscribers import read_subscribers` (only
+  our own project files, nothing else).
 - **Command-line words:** `import sys` and `sys.argv` (a list: `[0]` is the file that
   was run, `[1]` onwards are the words typed after it). `sys` and `datetime` are the only
   modules from outside the project allowed so far.
 - **Exit codes:** `sys.exit(1)` stops the program at once and hands the shell an exit
   code: `0` means fine, anything else means a problem (scripts and CI read it).
-  `echo $?` shows the last command's exit code. Only the CLI (main guard) exits.
+  `echo $?` shows the last command's exit code. Only the CLI (`commands.main`) exits.
 - **Text inside text:** `"](http" in line` (`True` if the text appears anywhere in the
   `str`; `not in` is the opposite) and `text.count("](http")` (how many times, as an
   `int`; use it when two on one line must count as two).
@@ -124,8 +124,12 @@ Use **only** these in project code:
   were committed (it must print nothing).
 - **Modules (14.1):** a module is one `.py` file with one job. Any name at the top level
   of a file (outside functions) can be imported by another file; our own files are
-  imported by name without `.py` (`from mailroom import read_subscribers`). Splitting code
-  into more of our own modules is allowed — one job per file.
+  imported by name without `.py` (`from mailroom.subscribers import read_subscribers`).
+  Splitting code into more of our own modules is allowed — one job per file.
+- **Our package (src layout):** a package is a folder of modules with an `__init__.py`.
+  Ours is `src/mailroom/`, imported as `mailroom.<module>`. `[project.scripts]` in
+  `pyproject.toml` turns `mailroom.commands:main` into the `mailroom` command, which
+  `uv sync` installs, so `uv run mailroom ...` runs it.
 - **Packages and dependencies (14.1):** a package is code from outside the project
   (named on pypi.org, e.g. `pydantic`); some modules, like `datetime` and `sys`, come with
   Python. Dependencies are listed in `pyproject.toml`, their exact versions are pinned in
@@ -134,14 +138,14 @@ Use **only** these in project code:
 - **The import graph (14.1):** a picture of which file imports which. Edges are files
   where data comes in from outside (e.g. reading `data/subscribers.csv`); foundations are
   files many others import, so they are tested hardest. A file nothing imports is either
-  an entry point (`main.py`) or dead code.
+  an entry point (`commands.py`) or dead code.
 
 ### Not yet allowed (ask first)
 
 Not taught yet, so **do not use** without Musab's go-ahead: f-strings, `import` of
 anything outside the project other than `sys` and `datetime`, `pathlib`, file writing,
 `datetime.now()`, `strftime` / `strptime`, timezones, `try` / `except`,
-classes, dataclasses, packages (folders of modules), third-party libraries, pytest features beyond
+classes, dataclasses, third-party libraries, pytest features beyond
 plain test functions and `assert` (fixtures, `parametrize`, `pytest.raises`).
 
 **Rule:** if something new would genuinely help, **stop and name it in one line**
@@ -236,19 +240,19 @@ uv via `.python-version`), Git.
 
 ```bash
 uv sync                      # create .venv and install dev tools from uv.lock
-uv run python main.py        # run the program
+uv run mailroom              # run the program (prints its usage)
 ```
 
 ## 6. Commands
 
 | What | Command |
 |---|---|
-| Run the program | `uv run python main.py` |
+| Run the program | `uv run mailroom` (prints its usage) |
 | Run any file | `uv run python path/to/file.py` |
-| Subscriber report | `uv run python mailroom.py subscribers` |
-| Joined in the last N days | `uv run python mailroom.py subscribers --since-days 30 [--run-date 2026-11-20]` |
-| Next newsletter send | `uv run python mailroom.py next-send [--run-date 2026-11-20]` |
-| Check an issue against `docs/email-rules.md` | `uv run mailroom.py check docs/issue-01.md` (prints each problem and exits 1, or prints `OK` and exits 0) |
+| Subscriber report | `uv run mailroom subscribers` |
+| Joined in the last N days | `uv run mailroom subscribers --since-days 30 [--run-date 2026-11-20]` |
+| Next newsletter send | `uv run mailroom next-send [--run-date 2026-11-20]` |
+| Check an issue against `docs/email-rules.md` | `uv run mailroom check docs/issue-01.md` (prints each problem and exits 1, or prints `OK` and exits 0) |
 | Run the tests | `uv run pytest` (add `-v` to see each test's name) |
 | Type check (strict) | `uv run pyright` |
 | Add a dev tool | `uv add --dev <name>` (ask first) |
@@ -269,10 +273,15 @@ that failed. New tests follow the TDG loop in section 4.
 mailroom-live/
 ├── AGENTS.md         # this file: rules, progress, commands
 ├── README.md         # short human intro
-├── main.py           # entry point (run with uv run python main.py)
-├── mailroom.py       # the mailroom's logic + its command line (subscribers, next-send, check)
+├── src/
+│   └── mailroom/             # the package: one module per job
+│       ├── __init__.py       # marks the folder as a package
+│       ├── subscribers.py    # subscribers and dates (reading, counting, next send)
+│       ├── issue.py          # reading an issue file
+│       ├── checks.py         # the rules in docs/email-rules.md
+│       └── commands.py       # the command line: the only module that prints
 ├── tests/
-│   ├── test_mailroom.py      # pytest tests for mailroom.py (uv run pytest)
+│   ├── test_mailroom.py      # subscribers, dates and option_value (uv run pytest)
 │   ├── test_check_subject.py # the Subject line rule
 │   └── test_check_issue.py   # every rule in docs/email-rules.md together
 ├── docs/
@@ -282,7 +291,7 @@ mailroom-live/
 │   └── subscribers.csv
 ├── notes/
 │   └── predictions.md  # decisions and expected results, written before the code
-├── pyproject.toml    # project info + Pyright strict + pytest settings + dev tools
+├── pyproject.toml    # project info + mailroom command + build + Pyright + pytest + dev tools
 ├── uv.lock           # exact versions (commit it, never edit by hand)
 ├── .python-version   # pins Python 3.14 for uv
 └── .gitignore
@@ -297,16 +306,23 @@ lesson calls for them.
   label. Strict Pyright must pass.
 - Clear names in `snake_case` (`letter_count`, not `lc`). Small functions that do one
   thing.
+- **One module per job.** Each file in `src/mailroom/` does one job (subscribers and
+  dates, the issue, the checks, the commands). New code goes in the module whose job it
+  is; a new job gets a new module.
+- **Only the commands module prints.** `commands.py` is the only place that calls
+  `print(...)` (and `sys.exit(...)`). Every other module returns values, so the tests can
+  check them.
 - Money is always whole cents in an `int`.
-- **Dates: only the CLI may read today's date.** `date.today()` is called only inside the
-  `if __name__ == "__main__":` block, and only when `--run-date` isn't given. Every
+- **Dates: only the CLI may read today's date.** `date.today()` is called only inside
+  `main()` in `commands.py`, and only when `--run-date` isn't given. Every
   function that needs "today" takes a `run_date: date` parameter instead. Never read the
   system date inside business logic. Why: a function that reads the clock gives a
   different answer tomorrow, so its tests can't use fixed expected results.
 - Comments explain *why*, not *what*.
 - No dead or commented-out code.
-- Dependencies: only `pyright` and `pytest` (both dev). Don't add any other without
-  asking and explaining.
+- Dependencies: only `pyright` and `pytest` (both dev), plus the build backend
+  `uv_build` (uv's own; it installs the package so `uv run mailroom` works). Don't add
+  any other without asking and explaining.
 
 ## 9. Git & GitHub — personal account only
 

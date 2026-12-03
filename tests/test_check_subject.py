@@ -2,7 +2,7 @@
 # Musab decided every case and its answer; the problem words are Musab's words.
 # Run with: uv run pytest
 
-from mailroom import check_subject
+from mailroom.checks import check_subject
 
 
 def issue_with_subject(subject_line: str) -> str:

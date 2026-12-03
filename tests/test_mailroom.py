@@ -3,12 +3,12 @@
 
 from datetime import date
 
-from mailroom import (
+from mailroom.commands import option_value
+from mailroom.subscribers import (
     count_emails,
     count_in_group,
     joined_since,
     next_send,
-    option_value,
     read_subscribers,
     since_days_report,
     subscriber_report,

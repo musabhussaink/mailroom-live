@@ -3,7 +3,8 @@
 # the rule's name so the check command can print it as it is.
 # Run with: uv run pytest
 
-from mailroom import check_issue, read_issue
+from mailroom.checks import check_issue
+from mailroom.issue import read_issue
 
 SUBJECT_LINE: str = "Subject: The Steep Club opens Monday"
 PREVIEW_LINE: str = "Preview: Your monthly tea box, chosen by our blenders."

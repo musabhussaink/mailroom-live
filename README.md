@@ -8,7 +8,7 @@ working through Agent Factory's *Programming Fundamentals* course using PRIMM-AI
 
 ```bash
 uv sync
-uv run python main.py
+uv run mailroom
 uv run pyright
 uv run pytest
 ```

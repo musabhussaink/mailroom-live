@@ -9,12 +9,25 @@ authors = [
 requires-python = ">=3.14"
 dependencies = []
 
+[project.scripts]
+# `uv run mailroom ...` runs main() in src/mailroom/commands.py.
+mailroom = "mailroom.commands:main"
+
+[build-system]
+# uv's own build backend: it installs src/mailroom so the `mailroom` command exists.
+requires = ["uv_build>=0.12.3,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+# The project is called mailroom-live, but the package folder is src/mailroom.
+module-name = "mailroom"
+
 [tool.pyright]
 typeCheckingMode = "strict"
 
 [tool.pytest.ini_options]
-# The tests live in tests/ but import mailroom.py from the project folder.
-pythonpath = ["."]
+# The tests live in tests/ but import the mailroom package from src/.
+pythonpath = ["src"]
 testpaths = ["tests"]
 
 [dependency-groups]
