@@ -1,7 +1,7 @@
 # Predictions: date handling
 
 Written before the code, so a run can prove or disprove them. Each expected result is
-also an `assert` in `checks.py`.
+also an `assert` in `tests/test_mailroom.py`.
 
 ## Decisions
 

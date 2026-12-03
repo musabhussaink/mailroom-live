@@ -16,7 +16,7 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 
 ## 2. Learning progress
 
-**Current position: finished Lesson 13.10 (When it breaks: reading an error).**
+**Current position: finished Lesson 13.11 (Tests first: the TDG loop).**
 
 | Lesson | Title | Status |
 |---|---|---|
@@ -30,12 +30,12 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 | 13.8 | Text from a file | done |
 | 13.9 | Dates | done |
 | 13.10 | When it breaks: reading an error | done |
-| 13.11 | Tests first: the TDG loop | next |
-| 13.12 | Judgment | not yet |
+| 13.11 | Tests first: the TDG loop | done |
+| 13.12 | Judgment | next |
 
 Update this table (and the allowed-concepts list below) whenever Musab finishes a lesson.
 
-## 3. Allowed concepts (taught up to 13.10)
+## 3. Allowed concepts (taught up to 13.11)
 
 Use **only** these in project code:
 
@@ -92,13 +92,23 @@ Use **only** these in project code:
   the failing part. Skip lines about the runtime itself (e.g. `<frozen runpy>`); start at
   the first line that names one of our own files. We *read* errors; raising or catching
   them (`raise`, `try` / `except`) is still not allowed.
+- **Tests (13.11):** a test is a small program that runs our code with chosen inputs and
+  checks the outputs with `assert`. Tests are written **before** the code and must first
+  fail for the right reason (the function doesn't exist yet — not a typo). pytest is the
+  tool that runs Python tests and finds them in a `tests/` folder: each test is a
+  `def test_<behavior>() -> None:` function in a `test_*.py` file, one behavior per test,
+  named for the behavior it checks. `pytest.raises(...)`
+  (a call that must stop with an error) is for recognising only, since we don't raise
+  errors yet. `git diff <commit> -- tests/` shows whether the tests changed since they
+  were committed (it must print nothing).
 
 ### Not yet allowed (ask first)
 
 Not taught yet, so **do not use** without Musab's go-ahead: f-strings, `import` of
 anything outside the project other than `sys` and `datetime`, `pathlib`, file writing,
 `datetime.now()`, `strftime` / `strptime`, timezones, `try` / `except`,
-`pytest`, classes, dataclasses, modules/packages, third-party libraries.
+classes, dataclasses, modules/packages, third-party libraries, pytest features beyond
+plain test functions and `assert` (fixtures, `parametrize`, `pytest.raises`).
 
 **Rule:** if something new would genuinely help, **stop and name it in one line**
 (e.g. "This would be easier with f-strings — want to learn them now?"). Musab decides.
@@ -117,7 +127,7 @@ Every new piece of code goes through these steps:
 4. **Modify** — change one thing, predict again, run again. The agent makes the edit
    Musab describes.
 5. **Make** — Musab specifies a new piece in words (what it takes, what it returns, an
-   example). The agent writes code against that spec; then it is verified.
+   example). From 13.11 on, Make follows the TDG loop below: tests first, then code.
 
 Agent rules that come with it:
 
@@ -128,6 +138,32 @@ Agent rules that come with it:
   dumping large files.
 - Never change a check/test to make it pass. If a check looks wrong, explain and ask.
 - Ask before acting (file edits, commands, git operations).
+
+### Tests first: the TDG loop (13.11)
+
+TDG = Test-Driven Generation. Every new function is built this way:
+
+1. **Musab decides the cases** — the inputs that define "correct" and the answer each must
+   give. This list is Musab's.
+2. **The agent writes them as tests** — Musab reads each test against the list.
+3. **Run the tests; they must fail** — because the code doesn't exist yet. Check they fail
+   for the right reason. Then commit the failing tests (when Musab asks).
+4. **The agent writes the code; run the tests again** — Musab reads the result, and runs
+   `git diff <commit> -- tests/` to confirm the tests weren't touched (must print nothing).
+   Passing tests then go to Musab's review and a commit.
+
+Choosing cases: cover each rule/branch, the edges (month end, year end, leap day for
+dates; empty input) and at least one input that must be rejected.
+
+Agent rules for tests:
+
+- **Musab decides every expected result.** The agent may *suggest* edge cases, never the
+  answers.
+- **Never change a test to make it pass.** If the code fails, fix the code. A test changes
+  only when Musab decides the test itself was wrong.
+- A test that passes before the code exists tests nothing — say so and stop.
+- **Passing is evidence, not proof.** Still read the lines that carry a rule before
+  accepting the code.
 
 ### When something breaks (13.10)
 
@@ -171,18 +207,19 @@ uv run python main.py        # run the program
 | Subscriber report | `uv run python mailroom.py subscribers` |
 | Joined in the last N days | `uv run python mailroom.py subscribers --since-days 30 [--run-date 2026-11-20]` |
 | Next newsletter send | `uv run python mailroom.py next-send [--run-date 2026-11-20]` |
-| Run the checks | `uv run python checks.py` |
+| Run the tests | `uv run pytest` (add `-v` to see each test's name) |
 | Type check (strict) | `uv run pyright` |
 | Add a dev tool | `uv add --dev <name>` (ask first) |
 | Git: see changes | `git status`, `git diff`, `git log --oneline` |
 
-**Testing (for now):** checks are plain `assert` lines (Lesson 13.6), placed in the file
-next to the function or in a `checks.py` file, run with `uv run python <file>.py`. No
-output means all checks passed; a failure raises `AssertionError`. When Lesson 13.11 is
-done we switch to pytest and a `tests/` folder.
+**Testing:** the old `checks.py` asserts are now pytest tests in `tests/` (one test per
+behavior, named for that behavior). Run them with `uv run pytest` from the project folder
+(the tests read `data/subscribers.csv` by a relative path). pytest prints a dot or
+`PASSED` per test and a summary line; a failing test shows its name and the `assert`
+that failed. New tests follow the TDG loop in section 4.
 
 **Before saying work is done:** run the program, run `uv run pyright` (must be
-0 errors), and run any check files. Report the real output.
+0 errors), and run `uv run pytest` (all must pass). Report the real output.
 
 ## 7. Project structure
 
@@ -192,12 +229,13 @@ mailroom-live/
 ├── README.md         # short human intro
 ├── main.py           # entry point (run with uv run python main.py)
 ├── mailroom.py       # the mailroom's logic + its command line (subscribers, next-send)
-├── checks.py         # assert checks for mailroom.py (uv run python checks.py)
+├── tests/
+│   └── test_mailroom.py  # pytest tests for mailroom.py (uv run pytest)
 ├── data/
 │   └── subscribers.csv
 ├── notes/
 │   └── predictions.md  # decisions and expected results, written before the code
-├── pyproject.toml    # project info + Pyright strict setting + dev tools
+├── pyproject.toml    # project info + Pyright strict + pytest settings + dev tools
 ├── uv.lock           # exact versions (commit it, never edit by hand)
 ├── .python-version   # pins Python 3.14 for uv
 └── .gitignore
@@ -217,10 +255,11 @@ lesson calls for them.
   `if __name__ == "__main__":` block, and only when `--run-date` isn't given. Every
   function that needs "today" takes a `run_date: date` parameter instead. Never read the
   system date inside business logic. Why: a function that reads the clock gives a
-  different answer tomorrow, so its checks can't use fixed expected results.
+  different answer tomorrow, so its tests can't use fixed expected results.
 - Comments explain *why*, not *what*.
 - No dead or commented-out code.
-- Dependencies: only `pyright` (dev). Don't add any other without asking and explaining.
+- Dependencies: only `pyright` and `pytest` (both dev). Don't add any other without
+  asking and explaining.
 
 ## 9. Git & GitHub — personal account only
 

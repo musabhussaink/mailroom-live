@@ -10,6 +10,7 @@ working through Agent Factory's *Programming Fundamentals* course using PRIMM-AI
 uv sync
 uv run python main.py
 uv run pyright
+uv run pytest
 ```
 
 See [AGENTS.md](AGENTS.md) for rules, learning progress and conventions.

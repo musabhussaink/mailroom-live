@@ -12,7 +12,13 @@ dependencies = []
 [tool.pyright]
 typeCheckingMode = "strict"
 
+[tool.pytest.ini_options]
+# The tests live in tests/ but import mailroom.py from the project folder.
+pythonpath = ["."]
+testpaths = ["tests"]
+
 [dependency-groups]
 dev = [
     "pyright>=1.1.414",
+    "pytest>=9.2.0",
 ]

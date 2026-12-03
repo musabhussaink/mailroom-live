@@ -1,5 +1,5 @@
 # The mailroom's logic: reading the subscribers file and counting in it.
-# Checked by checks.py (run with: uv run python checks.py).
+# Tested by tests/test_mailroom.py (run with: uv run pytest).
 # Run directly for a report: uv run mailroom.py subscribers
 
 import sys
@@ -127,7 +127,7 @@ if __name__ == "__main__":
         command = args[1]
 
     # The only place that reads the clock. Everything above gets the run date
-    # passed in, so checks.py can use fixed dates that never go stale.
+    # passed in, so the tests can use fixed dates that never go stale.
     run_date_text: str = option_value(args, "--run-date")
     if run_date_text == "":
         run_date: date = date.today()
