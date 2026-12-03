@@ -16,7 +16,7 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 
 ## 2. Learning progress
 
-**Current position: finished Lesson 13.9 (Dates).**
+**Current position: finished Lesson 13.10 (When it breaks: reading an error).**
 
 | Lesson | Title | Status |
 |---|---|---|
@@ -29,13 +29,13 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 | 13.7 | Lists and dictionaries | done |
 | 13.8 | Text from a file | done |
 | 13.9 | Dates | done |
-| 13.10 | When it breaks: reading an error | next |
-| 13.11 | Tests first: the TDG loop | not yet |
+| 13.10 | When it breaks: reading an error | done |
+| 13.11 | Tests first: the TDG loop | next |
 | 13.12 | Judgment | not yet |
 
 Update this table (and the allowed-concepts list below) whenever Musab finishes a lesson.
 
-## 3. Allowed concepts (taught up to 13.9)
+## 3. Allowed concepts (taught up to 13.10)
 
 Use **only** these in project code:
 
@@ -86,6 +86,12 @@ Use **only** these in project code:
   is run directly, not when another file imports it.
 - **Errors seen so far (reading only):** `TypeError`, `ValueError`, `KeyError`,
   `IndexError`, `AssertionError`.
+- **Reading a traceback (13.10):** Python's error report. The message (`KeyError: 'terms'`)
+  is on the **last** line, so read from the bottom up; the word ending in `Error` names the
+  kind. Each `File "...", line 21` row is one call in the chain, and the `^` marks point at
+  the failing part. Skip lines about the runtime itself (e.g. `<frozen runpy>`); start at
+  the first line that names one of our own files. We *read* errors; raising or catching
+  them (`raise`, `try` / `except`) is still not allowed.
 
 ### Not yet allowed (ask first)
 
@@ -122,6 +128,29 @@ Agent rules that come with it:
   dumping large files.
 - Never change a check/test to make it pass. If a check looks wrong, explain and ask.
 - Ask before acting (file edits, commands, git operations).
+
+### When something breaks (13.10)
+
+Musab reads the error **before** anyone asks for a fix:
+
+1. **Read the message** — bottom line of the traceback; the `...Error` word says what kind.
+2. **Find our first line** — the first traceback line that names a file in this project.
+3. **Follow the bad value back** — at that line ask: *did this line make the bad value, or
+   was it handed it?* If handed, go to the line that called it and ask again. The line
+   that fails is not always the bug.
+4. **Name it in one sentence** — file, line and cause (e.g. "`mailroom.py` line 21 raises
+   `KeyError` because the row has no `terms` column").
+
+Agent rules for errors:
+
+- **When something breaks, show Musab the full error, exactly as printed, before changing
+  anything** — no edits, no fixes, no reruns with changes until Musab has seen it.
+- Don't explain the error until Musab has named the cause (or asks); then compare
+  explanations.
+- Fix exactly what Musab names. Never hide an error to make it go away (e.g. filling a
+  missing value with a made-up default) — prefer stopping with a clear message that names
+  what is missing, unless Musab decides otherwise.
+- Predict before re-running the fix, as with any other change.
 
 ## 5. Setup
 
