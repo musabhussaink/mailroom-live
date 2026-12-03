@@ -18,7 +18,7 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 
 ## 2. Learning progress
 
-**Current position: finished Lesson 14.6 (Errors as design).**
+**Current position: finished Lesson 14.7 (JSON and REST APIs).**
 
 | Lesson | Title | Status |
 |---|---|---|
@@ -40,14 +40,14 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 | 14.4 | Data models and schemas | done |
 | 14.5 | What a schema holds, and what it lets through | done |
 | 14.6 | Errors as design | done |
-| 14.7 | JSON and REST APIs | next |
-| 14.8 | Async and await | |
+| 14.7 | JSON and REST APIs | done |
+| 14.8 | Async and await | next |
 | 14.9 | Reading SDK-shaped code | |
 | 14.10 | How today's tools realize it | |
 
 Update this table (and the allowed-concepts list below) whenever Musab finishes a lesson.
 
-## 3. Allowed concepts (taught up to 14.6)
+## 3. Allowed concepts (taught up to 14.7)
 
 Use **only** these in project code:
 
@@ -96,7 +96,8 @@ Use **only** these in project code:
 - **Command-line words:** `import sys` and `sys.argv` (a list: `[0]` is the file that
   was run, `[1]` onwards are the words typed after it). `sys`, `datetime`, (from 14.2)
   `typing` and `dataclasses` are the only modules from outside the project allowed so far,
-  plus the `pydantic` package (see "Pydantic models" below).
+  plus `os` for `os.makedirs` only and the `pydantic` package (see "Pydantic models" and
+  "Writing the send plan" below).
 - **Exit codes:** `sys.exit(1)` stops the program at once and hands the shell an exit
   code: `0` means fine, anything else means a problem (scripts and CI read it).
   `echo $?` shows the last command's exit code. Only the CLI (`commands.main`) exits.
@@ -255,14 +256,59 @@ Use **only** these in project code:
   `pass` ("do nothing") are the first shapes to question. TypeScript's `throw new
   Error(...)`, `try { } catch (error) { }` and the empty `catch { }` are the twins
   (recognising only).
+- **APIs and requests (14.7):** an API is how one program asks another for data; a REST
+  API does it over HTTP. A request goes to a URL: `localhost` is our own computer, `4010`
+  the port, `/invoices` the endpoint, and the query string adds options after `?`, joined
+  with `&` (`?status=open&page=2`). The method says what the request does: `GET` reads,
+  `POST` creates. Every response has a status code and a body.
+- **Headers and API keys (14.7):** a header is a labeled extra on a request or response
+  (e.g. `X-API-Key: ...` on the request, `Content-Type: application/json` on the
+  response). An API key lives in an environment variable (a `.env` file that git
+  ignores; `.env.example` shows the shape), never in code, tests or commits: a committed
+  key is leaked even after it is deleted, because git keeps history.
+- **JSON (14.7):** the text format most APIs answer in: objects `{...}`, arrays `[...]`,
+  quoted strings, plain numbers, `true` / `false` / `null`. JSON has no date type, so a
+  date arrives as text, and field names are the API's own (`vendorId`, not
+  `vendor_id`).
+- **Status codes (14.7):** check the status before reading the body; a body that arrived
+  is not a success (a `401` or `503` body holds an error, not data). `200` read the body;
+  `400` fix the request; `401` check the key; `404` check the endpoint (none of these
+  three gets better by retrying); `429` and `503` wait, then retry a small number of
+  times. Retrying forever is a bug.
+- **Pagination (14.7):** an API sends a page at a time (`page`, `pages` in the body).
+  Read page 1 to learn the page count, then fetch every other page; reading only page 1
+  is a silent bug.
+- **Don't trust the other program's shape (14.7):** validate every response body with
+  the model at the edge before using it (as in 14.4), even when the tests pass: tests
+  against a fake API can share the code's wrong guess (e.g. `vendor_id` vs `vendorId`).
+  The live run is the real picture.
+- **For recognising only (14.7):** the lesson's Python client uses `httpx.get(...)` and
+  reads the key with `os.environ["AP_API_KEY"]`; TypeScript's `fetch`, `await
+  response.json()` and `process.env.AP_API_KEY` are the twins. Not in our code yet (see
+  below).
+- **Writing the send plan (added with Musab's go-ahead for `mailroom send --dry-run`):**
+  `os.makedirs("outbox", exist_ok=True)` makes the folder (and does nothing if it is
+  already there). `with open(path, "w", encoding="utf-8") as f:` opens a file for
+  writing, and `f.write(text)` puts `text` in it; `"w"` empties the file first, so each
+  run replaces the old plan. A Pydantic model turns itself into JSON text with
+  `plan.model_dump_json(indent=2)` (`indent=2` puts each field on its own line); a
+  `date` becomes ISO text. Only `commands.py` writes files.
+- **JSON read from a file is outside data (with the send plan):** even a file our own
+  program wrote can be edited by hand, left half-written or come from an older version,
+  so it goes through a model too: `SendPlan.model_validate_json(text)` checks the JSON
+  text and returns the `SendPlan`, or stops with a `ValidationError`.
 
 ### Not yet allowed (ask first)
 
 Not taught yet, so **do not use** without Musab's go-ahead: f-strings, `import` of
 anything outside the project other than `sys`, `datetime`, `typing.Literal`,
-`dataclasses.dataclass` and `pydantic`, `pathlib`, file writing, `datetime.now()`,
-`strftime` / `strptime`, timezones, `cast`, inheritance (writing
-`class X(Parent):` ourselves), third-party libraries other than `pydantic`, pytest features beyond plain test functions
+`dataclasses.dataclass`, `os` (for `os.makedirs`) and `pydantic`, `pathlib`,
+`datetime.now()`,
+`strftime` / `strptime`, timezones, `cast`, any `os` use other than `os.makedirs`,
+file writing outside `commands.py`, inheritance (writing
+`class X(Parent):` ourselves), third-party libraries other than `pydantic` (including
+`httpx`), `os.environ` and reading `.env` files, network calls to an API,
+`async` / `await`, pytest features beyond plain test functions
 and `assert` (fixtures, `parametrize`, `pytest.raises`).
 
 **Rule:** if something new would genuinely help, **stop and name it in one line**
@@ -371,6 +417,7 @@ uv run mailroom              # run the program (prints its usage)
 | Next newsletter send | `uv run mailroom next-send [--run-date 2026-11-20]` |
 | Check an issue against `docs/email-rules.md` | `uv run mailroom check docs/issue-01.md` (prints each problem and exits 1, or prints `OK` and exits 0) |
 | Import new signups | `uv run mailroom import data/new-signups.csv [--run-date 2026-11-20]` (prints `line N  field: message` per problem and a `2 good, 6 problems in ...` line, exits 1 if any; a missing file or wrong columns prints one sentence and exits 2) |
+| Plan a send (dry run) | `uv run mailroom send docs/issue-01.md --dry-run [--run-date 2026-12-07]` (checks the issue first: problems print and exit 1, no plan; otherwise writes `outbox/plan.json`, one entry per subscriber. Without `--dry-run` it refuses and exits 2) |
 | Run the tests | `uv run pytest` (add `-v` to see each test's name) |
 | Type check (strict) | `uv run pyright` |
 | Add a dev tool | `uv add --dev <name>` (ask first) |
@@ -397,6 +444,7 @@ mailroom-live/
 │       ├── subscribers.py    # the Subscriber model, reading/importing rows, counting, dates
 │       ├── issue.py          # the Issue class: reading an issue file, personalize()
 │       ├── checks.py         # the rules in docs/email-rules.md
+│       ├── send.py           # the send plan: one filled-in email per subscriber
 │       └── commands.py       # the command line: the only module that prints
 ├── tests/
 │   ├── test_mailroom.py      # subscribers, dates and option_value (uv run pytest)
@@ -404,6 +452,7 @@ mailroom-live/
 │   ├── test_check_subject.py # the Subject line rule
 │   ├── test_check_issue.py   # every rule in docs/email-rules.md together
 │   ├── test_signups.py       # reading a file into good subscribers and problems (line + field)
+│   ├── test_send.py          # the send plan: 24 entries, nothing unfilled, no plan on a bad issue
 │   └── data/
 │       ├── wrong-columns.csv # a file whose header is wrong, for the exit-2 test
 │       └── short-row.csv     # one row with 5 columns between two good rows
@@ -413,6 +462,7 @@ mailroom-live/
 ├── data/
 │   ├── subscribers.csv
 │   └── new-signups.csv   # new signups to import (some rows are meant to be rejected)
+├── outbox/           # plan.json from `mailroom send --dry-run` (made by each run, not in git)
 ├── notes/
 │   └── predictions.md  # decisions and expected results, written before the code
 ├── pyproject.toml    # project info + mailroom command + build + Pyright + pytest + dev tools
@@ -441,6 +491,10 @@ lesson calls for them.
   (or the matching model) right where it comes in. Code after that uses only what the
   model hands back. A refused row becomes a `Problem` (line, field, message) that the
   commands report; it is never passed on, never patched with a made-up value.
+- **JSON read from a file is outside data: it goes through a model too.** Any JSON the
+  program reads (e.g. `outbox/plan.json`, even though our own program wrote it) is
+  checked with the matching model's `model_validate_json` right where it is read, and
+  only what the model hands back is used.
 - **Report every problem with its row.** Reading a file checks every row, even after a
   bad one, and returns the good records *and* every problem, each naming its file line
   (the header is line 1) and field. A row with the wrong number of columns (5 or 7) is
@@ -463,7 +517,7 @@ lesson calls for them.
   `issue.links`). Why: a typo in a field name is caught by Pyright before the program
   runs, and column positions live in one place.
 - **Only the commands module prints.** `commands.py` is the only place that calls
-  `print(...)` (and `sys.exit(...)`). Every other module returns values, so the tests can
+  `print(...)`, `sys.exit(...)` and writes files (`outbox/plan.json`). Every other module returns values, so the tests can
   check them.
 - Money is always whole cents in an `int`.
 - **Dates: only the CLI may read today's date.** `date.today()` is called only inside

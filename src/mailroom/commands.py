@@ -2,11 +2,13 @@
 # the clock or exits; the other modules just return values.
 # Run with: uv run mailroom subscribers
 
+import os
 import sys
 from datetime import date
 
 from mailroom.checks import check_issue
 from mailroom.issue import read_issue
+from mailroom.send import PlanResult, plan_send
 from mailroom.subscribers import (
     SubscriberFile,
     next_send,
@@ -20,8 +22,14 @@ USAGE: str = (
     + "  uv run mailroom subscribers [--since-days N] [--run-date YYYY-MM-DD]\n"
     + "  uv run mailroom next-send [--run-date YYYY-MM-DD]\n"
     + "  uv run mailroom check <issue file>\n"
-    + "  uv run mailroom import <signups file> [--run-date YYYY-MM-DD]"
+    + "  uv run mailroom import <signups file> [--run-date YYYY-MM-DD]\n"
+    + "  uv run mailroom send <issue file> --dry-run [--run-date YYYY-MM-DD]"
 )
+
+SUBSCRIBERS_PATH: str = "data/subscribers.csv"
+# outbox/ is kept out of git: a plan is made fresh by each run.
+OUTBOX_FOLDER: str = "outbox"
+PLAN_PATH: str = "outbox/plan.json"
 
 
 def option_value(args: list[str], name: str) -> str:
@@ -102,6 +110,31 @@ def main() -> None:
         signups: SubscriberFile = read_subscribers(args[2], run_date)
         stop_on_problems(signups, args[2])
         print(problem_summary(signups, args[2]))
+    elif command == "send" and len(args) > 2:
+        # Nothing can really be sent yet, so a run without --dry-run is refused
+        # before anything is read or written.
+        if "--dry-run" not in args:
+            print("Only --dry-run is supported for now: nothing is sent yet.")
+            sys.exit(2)
+        recipients: SubscriberFile = read_subscribers(SUBSCRIBERS_PATH, run_date)
+        stop_on_problems(recipients, SUBSCRIBERS_PATH)
+        result: PlanResult = plan_send(
+            read_issue(args[2]), recipients.subscribers, run_date
+        )
+        for problem in result.problems:
+            print(problem)
+        if result.plan is None:
+            sys.exit(1)
+        os.makedirs(OUTBOX_FOLDER, exist_ok=True)
+        with open(PLAN_PATH, "w", encoding="utf-8") as plan_file:
+            plan_file.write(result.plan.model_dump_json(indent=2) + "\n")
+        print(
+            "Planned "
+            + str(len(result.plan.entries))
+            + " emails in "
+            + PLAN_PATH
+            + " (dry run: nothing sent)"
+        )
     else:
         print(USAGE)
 
