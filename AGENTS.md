@@ -61,14 +61,19 @@ Use **only** these in project code:
   (one `str` per column), slicing `lines[1:]` (everything from index 1 on).
 - **Importing our own files:** `from mailroom import read_subscribers` (only our own
   project files, nothing else).
+- **Command-line words:** `import sys` and `sys.argv` (a list: `[0]` is the file that
+  was run, `[1]` onwards are the words typed after it). `sys` is the only module from
+  outside the project allowed so far.
+- **The main guard:** `if __name__ == "__main__":` — code inside runs only when the file
+  is run directly, not when another file imports it.
 - **Errors seen so far (reading only):** `TypeError`, `ValueError`, `KeyError`,
   `IndexError`, `AssertionError`.
 
 ### Not yet allowed (ask first)
 
 Not taught yet, so **do not use** without Musab's go-ahead: f-strings, `import` of
-anything outside the project, file writing, dates, `try` / `except`, `pytest`, classes,
-dataclasses, modules/packages, `if __name__ == "__main__":`, third-party libraries.
+anything outside the project other than `sys`, file writing, dates, `try` / `except`,
+`pytest`, classes, dataclasses, modules/packages, third-party libraries.
 
 **Rule:** if something new would genuinely help, **stop and name it in one line**
 (e.g. "This would be easier with f-strings — want to learn them now?"). Musab decides.
@@ -135,7 +140,7 @@ mailroom-live/
 ├── README.md         # short human intro
 ├── main.py           # entry point (run with uv run python main.py)
 ├── mailroom.py       # the mailroom's logic (reading and counting subscribers)
-├── check.py          # assert checks for mailroom.py (uv run python check.py)
+├── checks.py         # assert checks for mailroom.py (uv run python checks.py)
 ├── data/
 │   └── subscribers.csv
 ├── pyproject.toml    # project info + Pyright strict setting + dev tools
