@@ -62,6 +62,12 @@ def test_joined_since_counts_subscribers_in_the_last_30_days() -> None:
     assert joined_since(subscribers_text, run_date, 30) == 7
 
 
+def test_joined_since_with_the_run_date_as_text() -> None:
+    # The run date arrives as text, so it is turned into a date before the call:
+    # joined_since takes a date, and the type hint is the contract.
+    assert joined_since(subscribers_text, date.fromisoformat("2026-11-20"), 30) == 7
+
+
 def test_since_days_report_shows_the_date_range_and_count() -> None:
     assert (
         since_days_report(subscribers_text, run_date, 30)

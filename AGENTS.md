@@ -18,7 +18,7 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 
 ## 2. Learning progress
 
-**Current position: finished Lesson 14.1 (Modules and packages).**
+**Current position: finished Lesson 14.2 (Types you write down).**
 
 | Lesson | Title | Status |
 |---|---|---|
@@ -35,8 +35,8 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 | 13.11 | Tests first: the TDG loop | done |
 | 13.12 | Judgment | done |
 | 14.1 | Modules and packages | done |
-| 14.2 | Types you write down | next |
-| 14.3 | Classes and objects | |
+| 14.2 | Types you write down | done |
+| 14.3 | Classes and objects | next |
 | 14.4 | Data models and schemas | |
 | 14.5 | What a schema holds, and what it lets through | |
 | 14.6 | Errors as design | |
@@ -47,7 +47,7 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 
 Update this table (and the allowed-concepts list below) whenever Musab finishes a lesson.
 
-## 3. Allowed concepts (taught up to 14.1)
+## 3. Allowed concepts (taught up to 14.2)
 
 Use **only** these in project code:
 
@@ -94,8 +94,8 @@ Use **only** these in project code:
 - **Importing our own files:** `from mailroom.subscribers import read_subscribers` (only
   our own project files, nothing else).
 - **Command-line words:** `import sys` and `sys.argv` (a list: `[0]` is the file that
-  was run, `[1]` onwards are the words typed after it). `sys` and `datetime` are the only
-  modules from outside the project allowed so far.
+  was run, `[1]` onwards are the words typed after it). `sys`, `datetime` and (from 14.2)
+  `typing` are the only modules from outside the project allowed so far.
 - **Exit codes:** `sys.exit(1)` stops the program at once and hands the shell an exit
   code: `0` means fine, anything else means a problem (scripts and CI read it).
   `echo $?` shows the last command's exit code. Only the CLI (`commands.main`) exits.
@@ -139,13 +139,27 @@ Use **only** these in project code:
   where data comes in from outside (e.g. reading `data/subscribers.csv`); foundations are
   files many others import, so they are tested hardest. A file nothing imports is either
   an entry point (`commands.py`) or dead code.
+- **Text or nothing (14.2):** `str | None` means "a `str`, or `None`" (e.g. a due date that
+  may be missing). Pyright then makes us check for `None` before using it as a `str`.
+- **Literal types (14.2):** a type that allows only exact values, e.g.
+  `Terms = Literal["Net 15", "Net 30"]` (needs `from typing import Literal`). Pyright refuses
+  any other value *before* the program runs, so write the allowed values into the types.
+- **The checker vs. the run (14.2):** Pyright reads the code before it runs and never sees
+  what arrives in a file; a run never checks type labels. So: **check raw text once, where
+  it enters the program** (a small function that answers whether the text is one of the
+  allowed values), and let the type checker check every line after that.
+- **For recognising only (14.2):** `cast(Terms, text)` tells the checker to believe the text
+  without looking — the run can still go wrong (e.g. a `KeyError`), so never use it to make
+  Pyright quiet. A record type with `@dataclass(frozen=True)` (a record that can't change
+  once made) waits for 14.3. TypeScript's `type X = {...}`, `"a" | "b"`, `Record<K, V>`,
+  `text is Terms` and `as Terms` are the TypeScript twins.
 
 ### Not yet allowed (ask first)
 
 Not taught yet, so **do not use** without Musab's go-ahead: f-strings, `import` of
-anything outside the project other than `sys` and `datetime`, `pathlib`, file writing,
-`datetime.now()`, `strftime` / `strptime`, timezones, `try` / `except`,
-classes, dataclasses, third-party libraries, pytest features beyond
+anything outside the project other than `sys`, `datetime` and `typing.Literal`, `pathlib`,
+file writing, `datetime.now()`, `strftime` / `strptime`, timezones, `try` / `except`,
+`cast`, classes, dataclasses, third-party libraries, pytest features beyond
 plain test functions and `assert` (fixtures, `parametrize`, `pytest.raises`).
 
 **Rule:** if something new would genuinely help, **stop and name it in one line**
@@ -302,8 +316,11 @@ lesson calls for them.
 
 ## 8. Coding conventions
 
-- Every variable that isn't obvious, every parameter and every return value gets a type
-  label. Strict Pyright must pass.
+- **Every function has type hints** on every parameter and its return value (in `src/`
+  and `tests/`), and every variable that isn't obvious gets a type label.
+- **Pyright must be clean:** `uv run pyright` (strict mode) reports `0 errors` before work
+  is called done. When Pyright flags a call, fix the call, not the hint — the hint is the
+  contract.
 - Clear names in `snake_case` (`letter_count`, not `lc`). Small functions that do one
   thing.
 - **One module per job.** Each file in `src/mailroom/` does one job (subscribers and
