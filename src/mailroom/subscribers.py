@@ -1,12 +1,15 @@
-# Subscribers and dates: reading the subscribers file into Subscriber records,
+# Subscribers and dates: reading subscriber files into Subscriber records,
 # counting them, and the newsletter's send date.
-# Tested by tests/test_mailroom.py (run with: uv run pytest).
+# Tested by tests/test_mailroom.py and tests/test_signups.py (run with: uv run pytest).
 
 from dataclasses import dataclass
 from datetime import date, timedelta
+from typing import Literal
 
-# Positions of the columns in each line, counting from 0. Only read_subscribers
-# uses them; everything after it reads the Subscriber's named fields.
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, ValidationError
+
+# Positions of the columns in each line, counting from 0. Only row_fields uses
+# them; everything after it reads the Subscriber's named fields.
 FIRST_NAME_COLUMN: int = 0
 LAST_NAME_COLUMN: int = 1
 EMAIL_COLUMN: int = 2
@@ -17,37 +20,95 @@ CONSENT_COLUMN: int = 5
 # What date.weekday() returns for a Monday.
 MONDAY: int = 0
 
+Group = Literal["tea-curious", "gift-buyers", "daily-drinkers"]
 
-# frozen: a subscriber read from the file can't be changed by accident later.
-@dataclass(frozen=True)
-class Subscriber:
+
+# The schema and the data model in one place: each field's type is its rule,
+# and model_validate refuses any row that breaks one.
+class Subscriber(BaseModel):
+    # frozen: a subscriber read from a file can't be changed by accident later.
+    model_config = ConfigDict(frozen=True)
+
     first_name: str
     last_name: str
-    email: str
-    group: str
+    email: EmailStr
+    group: Group
     joined_on: date
-    consent: str
+    # Without consent we may not email them, so an empty value is refused.
+    consent: str = Field(min_length=1)
+
+
+# One row of a signups file, after the check: who it is and whether it got in.
+@dataclass(frozen=True)
+class SignupResult:
+    first_name: str
+    last_name: str
+    accepted: bool
+    # Why the row was refused; "" when it was accepted.
+    reason: str
+
+
+def row_fields(line: str) -> dict[str, str]:
+    # The raw text of one line, named by column, ready for the model to check.
+    row: list[str] = line.split(",")
+    return {
+        "first_name": row[FIRST_NAME_COLUMN],
+        "last_name": row[LAST_NAME_COLUMN],
+        "email": row[EMAIL_COLUMN],
+        "group": row[GROUP_COLUMN],
+        "joined_on": row[JOINED_ON_COLUMN],
+        "consent": row[CONSENT_COLUMN],
+    }
+
+
+def data_lines(path: str) -> list[str]:
+    # "with" closes the file for us as soon as the block ends.
+    # utf-8 is stated so the result doesn't depend on the computer's default.
+    with open(path, encoding="utf-8") as data_file:
+        lines: list[str] = data_file.read().splitlines()
+    # lines[0] is the header (column names), not a subscriber, so skip it.
+    return lines[1:]
 
 
 def read_subscribers(path: str) -> list[Subscriber]:
-    # "with" closes the file for us as soon as the block ends.
-    # utf-8 is stated so the result doesn't depend on the computer's default.
-    with open(path, encoding="utf-8") as subscribers_file:
-        lines: list[str] = subscribers_file.read().splitlines()
-    # lines[0] is the header (column names), not a subscriber, so skip it.
-    rows: list[list[str]] = [line.split(",") for line in lines[1:]]
-    return [
-        Subscriber(
-            first_name=row[FIRST_NAME_COLUMN],
-            last_name=row[LAST_NAME_COLUMN],
-            email=row[EMAIL_COLUMN],
-            group=row[GROUP_COLUMN],
-            # Turned into a date once, here, so no one after this sees the text.
-            joined_on=date.fromisoformat(row[JOINED_ON_COLUMN]),
-            consent=row[CONSENT_COLUMN],
+    # Every row goes through the model, so a bad row stops the program here
+    # instead of reaching the reports.
+    return [Subscriber.model_validate(row_fields(line)) for line in data_lines(path)]
+
+
+def rejection_reason(error: ValidationError) -> str:
+    # One "field: message" part per broken rule, so a row with two problems
+    # shows both.
+    reason: str = ""
+    for detail in error.errors():
+        if reason != "":
+            reason += "; "
+        reason += str(detail["loc"][0]) + ": " + detail["msg"]
+    return reason
+
+
+def check_signup(line: str) -> SignupResult:
+    fields: dict[str, str] = row_fields(line)
+    try:
+        Subscriber.model_validate(fields)
+    except ValidationError as error:
+        # A refused row is an answer, not a crash: report it and go on.
+        return SignupResult(
+            first_name=fields["first_name"],
+            last_name=fields["last_name"],
+            accepted=False,
+            reason=rejection_reason(error),
         )
-        for row in rows
-    ]
+    return SignupResult(
+        first_name=fields["first_name"],
+        last_name=fields["last_name"],
+        accepted=True,
+        reason="",
+    )
+
+
+def read_signups(path: str) -> list[SignupResult]:
+    return [check_signup(line) for line in data_lines(path)]
 
 
 def count_emails(subscribers: list[Subscriber]) -> int:

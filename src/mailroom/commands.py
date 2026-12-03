@@ -8,8 +8,10 @@ from datetime import date
 from mailroom.checks import check_issue
 from mailroom.issue import read_issue
 from mailroom.subscribers import (
+    SignupResult,
     Subscriber,
     next_send,
+    read_signups,
     read_subscribers,
     since_days_report,
     subscriber_report,
@@ -19,7 +21,8 @@ USAGE: str = (
     "Usage:\n"
     + "  uv run mailroom subscribers [--since-days N] [--run-date YYYY-MM-DD]\n"
     + "  uv run mailroom next-send [--run-date YYYY-MM-DD]\n"
-    + "  uv run mailroom check <issue file>"
+    + "  uv run mailroom check <issue file>\n"
+    + "  uv run mailroom import <signups file>"
 )
 
 
@@ -65,6 +68,14 @@ def main() -> None:
             # A non-zero exit code tells a script or CI that the issue isn't ready.
             sys.exit(1)
         print("OK")
+    elif command == "import" and len(args) > 2:
+        results: list[SignupResult] = read_signups(args[2])
+        for result in results:
+            name: str = result.first_name + " " + result.last_name
+            if result.accepted:
+                print("accepted: " + name)
+            else:
+                print("rejected: " + name + " (" + result.reason + ")")
     else:
         print(USAGE)
 

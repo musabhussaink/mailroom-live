@@ -18,7 +18,7 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 
 ## 2. Learning progress
 
-**Current position: finished Lesson 14.3 (Classes and objects).**
+**Current position: finished Lesson 14.4 (Data models and schemas).**
 
 | Lesson | Title | Status |
 |---|---|---|
@@ -37,8 +37,8 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 | 14.1 | Modules and packages | done |
 | 14.2 | Types you write down | done |
 | 14.3 | Classes and objects | done |
-| 14.4 | Data models and schemas | next |
-| 14.5 | What a schema holds, and what it lets through | |
+| 14.4 | Data models and schemas | done |
+| 14.5 | What a schema holds, and what it lets through | next |
 | 14.6 | Errors as design | |
 | 14.7 | JSON and REST APIs | |
 | 14.8 | Async and await | |
@@ -47,7 +47,7 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 
 Update this table (and the allowed-concepts list below) whenever Musab finishes a lesson.
 
-## 3. Allowed concepts (taught up to 14.3)
+## 3. Allowed concepts (taught up to 14.4)
 
 Use **only** these in project code:
 
@@ -95,7 +95,8 @@ Use **only** these in project code:
   our own project files, nothing else).
 - **Command-line words:** `import sys` and `sys.argv` (a list: `[0]` is the file that
   was run, `[1]` onwards are the words typed after it). `sys`, `datetime`, (from 14.2)
-  `typing` and `dataclasses` are the only modules from outside the project allowed so far.
+  `typing` and `dataclasses` are the only modules from outside the project allowed so far,
+  plus the `pydantic` package (see "Pydantic models" below).
 - **Exit codes:** `sys.exit(1)` stops the program at once and hands the shell an exit
   code: `0` means fine, anything else means a problem (scripts and CI read it).
   `echo $?` shows the last command's exit code. Only the CLI (`commands.main`) exits.
@@ -184,14 +185,43 @@ Use **only** these in project code:
   checks for `None`; after the check, Pyright knows `x` is a `str`.
 - **Replacing text (added with this change):** `text.replace("{{first_name}}", "Ayesha")`
   gives a new `str` with every match swapped; the original `text` is unchanged.
+- **Schemas and data models (14.4):** a schema is a written description of what valid
+  data looks like: which fields, which types, which values (e.g. "amount: whole cents,
+  zero or more"). A data model is the record type that goes with it (like `Subscriber`).
+  Write the two in one place, so they can't drift apart.
+- **Validate at the edge (14.4):** check every record once, where it enters the program
+  (the edges from 14.1, e.g. `read_subscribers`), and pass on only what the check hands
+  back. A check either returns the trusted, typed record or says what is wrong. Code
+  after the edge can then rely on the record, as long as nothing changes it later without
+  checking again. Tests cover the rows we can see; a checked rule also covers next month's
+  rows.
+- **Pydantic models (14.4, installed with Musab's go-ahead):** Pydantic is the Python
+  schema library: a model is a class whose fields are the rules, so the model class is
+  both the schema and the data model. `Subscriber` in `subscribers.py` is one:
+  `class Subscriber(BaseModel):` with `model_config = ConfigDict(frozen=True)` (can't be
+  changed once made), `email: EmailStr` (a real email address; needs the `email` extra),
+  `group: Group` (a `Literal` of our three groups), `joined_on: date` (ISO text becomes a
+  real `date`, anything else is refused) and `consent: str = Field(min_length=1)` (not
+  empty). `Subscriber.model_validate(fields)` checks one record and returns the
+  `Subscriber`, or stops with a `ValidationError`; `error.errors()` lists each broken rule
+  with its field (`detail["loc"][0]`) and message (`detail["msg"]`).
+  `class Subscriber(BaseModel):` is how Pydantic is used, not inheritance we design;
+  writing our own `class X(Parent):` is still not allowed.
+  TypeScript's twin is Zod: `z.object({...})`, `z.int().min(0)`, `.safeParse(value)`
+  (`result.success`, `result.data`) and `z.infer<typeof Schema>` (recognising only).
+- **`try` / `except` (taught early, before 14.6, with Musab's go-ahead):**
+  `try:` runs a block; if it stops with the named error, `except ValidationError as error:`
+  runs instead, with the error in `error`. Use it only at the edge, to turn a refused
+  record into an answer ("rejected, with the reason"); catch only the one error you
+  expect, never a bare `except:`, and never use it to hide a problem.
 
 ### Not yet allowed (ask first)
 
 Not taught yet, so **do not use** without Musab's go-ahead: f-strings, `import` of
-anything outside the project other than `sys`, `datetime`, `typing.Literal` and
-`dataclasses.dataclass`, `pathlib`, file writing, `datetime.now()`, `strftime` /
-`strptime`, timezones, `try` / `except`, `cast`, inheritance (writing
-`class X(Parent):`), third-party libraries, pytest features beyond plain test functions
+anything outside the project other than `sys`, `datetime`, `typing.Literal`,
+`dataclasses.dataclass` and `pydantic`, `pathlib`, file writing, `datetime.now()`,
+`strftime` / `strptime`, timezones, `cast`, inheritance (writing
+`class X(Parent):` ourselves), third-party libraries other than `pydantic`, pytest features beyond plain test functions
 and `assert` (fixtures, `parametrize`, `pytest.raises`).
 
 **Rule:** if something new would genuinely help, **stop and name it in one line**
@@ -299,6 +329,7 @@ uv run mailroom              # run the program (prints its usage)
 | Joined in the last N days | `uv run mailroom subscribers --since-days 30 [--run-date 2026-11-20]` |
 | Next newsletter send | `uv run mailroom next-send [--run-date 2026-11-20]` |
 | Check an issue against `docs/email-rules.md` | `uv run mailroom check docs/issue-01.md` (prints each problem and exits 1, or prints `OK` and exits 0) |
+| Import new signups | `uv run mailroom import data/new-signups.csv` (prints each row as `accepted` or `rejected (reason)`) |
 | Run the tests | `uv run pytest` (add `-v` to see each test's name) |
 | Type check (strict) | `uv run pyright` |
 | Add a dev tool | `uv add --dev <name>` (ask first) |
@@ -322,7 +353,7 @@ mailroom-live/
 ├── src/
 │   └── mailroom/             # the package: one module per job
 │       ├── __init__.py       # marks the folder as a package
-│       ├── subscribers.py    # Subscriber records and dates (reading, counting, next send)
+│       ├── subscribers.py    # the Subscriber model, reading/importing rows, counting, dates
 │       ├── issue.py          # the Issue class: reading an issue file, personalize()
 │       ├── checks.py         # the rules in docs/email-rules.md
 │       └── commands.py       # the command line: the only module that prints
@@ -330,12 +361,14 @@ mailroom-live/
 │   ├── test_mailroom.py      # subscribers, dates and option_value (uv run pytest)
 │   ├── test_issue.py         # the Issue class: its links and personalize()
 │   ├── test_check_subject.py # the Subject line rule
-│   └── test_check_issue.py   # every rule in docs/email-rules.md together
+│   ├── test_check_issue.py   # every rule in docs/email-rules.md together
+│   └── test_signups.py       # importing data/new-signups.csv: accepted and rejected rows
 ├── docs/
 │   ├── email-rules.md    # the rules every newsletter issue must follow
 │   └── issue-01.md       # the first issue
 ├── data/
-│   └── subscribers.csv
+│   ├── subscribers.csv
+│   └── new-signups.csv   # new signups to import (some rows are meant to be rejected)
 ├── notes/
 │   └── predictions.md  # decisions and expected results, written before the code
 ├── pyproject.toml    # project info + mailroom command + build + Pyright + pytest + dev tools
@@ -359,8 +392,13 @@ lesson calls for them.
 - **One module per job.** Each file in `src/mailroom/` does one job (subscribers and
   dates, the issue, the checks, the commands). New code goes in the module whose job it
   is; a new job gets a new module.
+- **Data from outside goes through the model before any code uses it.** Every row read
+  from a file (or, later, an API or a form) is checked with `Subscriber.model_validate`
+  (or the matching model) right where it comes in. Code after that uses only what the
+  model hands back. A refused row is either reported (`mailroom import`) or stops the
+  program (`read_subscribers`); it is never passed on, never patched with a made-up value.
 - **Pass Subscriber and Issue objects around, never raw rows or raw text.** Only the
-  reading code (`read_subscribers` in `subscribers.py`, `parse_issue` / `read_issue` in
+  reading code (`row_fields` / `read_subscribers` / `read_signups` in `subscribers.py`, `parse_issue` / `read_issue` in
   `issue.py`) looks at columns or raw lines. Every other function takes a
   `list[Subscriber]` or an `Issue` and reads named fields (`subscriber.group`,
   `issue.links`). Why: a typo in a field name is caught by Pyright before the program
@@ -376,7 +414,8 @@ lesson calls for them.
   different answer tomorrow, so its tests can't use fixed expected results.
 - Comments explain *why*, not *what*.
 - No dead or commented-out code.
-- Dependencies: only `pyright` and `pytest` (both dev), plus the build backend
+- Dependencies: `pydantic[email]` (the schema library; `email` adds `email-validator`
+  for `EmailStr`), `pyright` and `pytest` (both dev), plus the build backend
   `uv_build` (uv's own; it installs the package so `uv run mailroom` works). Don't add
   any other without asking and explaining.
 
