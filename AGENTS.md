@@ -55,13 +55,19 @@ Use **only** these in project code:
   `sorted(..., key=..., reverse=True)`, `lambda` as a sort key.
 - **Dictionaries:** `dict[str, str]` etc., `d["key"]`, `KeyError`, `d.get(key, default)`,
   records as dictionaries.
+- **Reading a file (13.8, started):** `with open(path, encoding="utf-8") as f:` and
+  `f.read()` to get the whole file as one `str`.
+- **Splitting text:** `text.splitlines()` (one `str` per line), `line.split(",")`
+  (one `str` per column), slicing `lines[1:]` (everything from index 1 on).
+- **Importing our own files:** `from mailroom import read_subscribers` (only our own
+  project files, nothing else).
 - **Errors seen so far (reading only):** `TypeError`, `ValueError`, `KeyError`,
   `IndexError`, `AssertionError`.
 
 ### Not yet allowed (ask first)
 
-Not taught yet, so **do not use** without Musab's go-ahead: f-strings, `import` (of
-anything), file reading/writing, dates, `try` / `except`, `pytest`, classes,
+Not taught yet, so **do not use** without Musab's go-ahead: f-strings, `import` of
+anything outside the project, file writing, dates, `try` / `except`, `pytest`, classes,
 dataclasses, modules/packages, `if __name__ == "__main__":`, third-party libraries.
 
 **Rule:** if something new would genuinely help, **stop and name it in one line**
@@ -128,6 +134,10 @@ mailroom-live/
 ├── AGENTS.md         # this file: rules, progress, commands
 ├── README.md         # short human intro
 ├── main.py           # entry point (run with uv run python main.py)
+├── mailroom.py       # the mailroom's logic (reading and counting subscribers)
+├── check.py          # assert checks for mailroom.py (uv run python check.py)
+├── data/
+│   └── subscribers.csv
 ├── pyproject.toml    # project info + Pyright strict setting + dev tools
 ├── uv.lock           # exact versions (commit it, never edit by hand)
 ├── .python-version   # pins Python 3.14 for uv
