@@ -16,6 +16,7 @@ EMAIL_COLUMN: int = 2
 GROUP_COLUMN: int = 3
 JOINED_ON_COLUMN: int = 4
 CONSENT_COLUMN: int = 5
+COLUMN_COUNT: int = 6
 
 # What date.weekday() returns for a Monday.
 MONDAY: int = 0
@@ -41,14 +42,35 @@ class Subscriber(BaseModel):
     consent: str = Field(min_length=1)
 
 
-# One row of a signups file, after the check: who it is and whether it got in.
+# The header every subscribers file must start with. Any other header means the
+# columns can't be trusted, so nothing in the file is read.
+EXPECTED_HEADER: str = "first_name,last_name,email,group,joined_on,consent"
+
+
+# One broken rule in one row: where it is (the file's line number, the header is
+# line 1), which field, and what is wrong.
 @dataclass(frozen=True)
-class SignupResult:
-    first_name: str
-    last_name: str
-    accepted: bool
-    # Why the row was refused; "" when it was accepted.
-    reason: str
+class Problem:
+    line: int
+    field: str
+    message: str
+
+
+# One row after the check: the subscriber when every rule passes, otherwise
+# None and one Problem per broken rule.
+@dataclass(frozen=True)
+class RowResult:
+    subscriber: Subscriber | None
+    problems: list[Problem]
+
+
+# A whole file after the check. stopped_because is one plain sentence when the
+# file can't be read at all (missing, wrong columns); "" when it could be read.
+@dataclass(frozen=True)
+class SubscriberFile:
+    subscribers: list[Subscriber]
+    problems: list[Problem]
+    stopped_because: str
 
 
 def row_fields(line: str) -> dict[str, str]:
@@ -64,73 +86,104 @@ def row_fields(line: str) -> dict[str, str]:
     }
 
 
-def data_lines(path: str) -> list[str]:
-    # "with" closes the file for us as soon as the block ends.
-    # utf-8 is stated so the result doesn't depend on the computer's default.
-    with open(path, encoding="utf-8") as data_file:
-        lines: list[str] = data_file.read().splitlines()
-    # lines[0] is the header (column names), not a subscriber, so skip it.
-    return lines[1:]
+def model_problems(error: ValidationError, line_number: int) -> list[Problem]:
+    # One Problem per broken rule, so a row with two problems shows both.
+    return [
+        Problem(line=line_number, field=str(detail["loc"][0]), message=detail["msg"])
+        for detail in error.errors()
+    ]
 
 
-def read_subscribers(path: str) -> list[Subscriber]:
-    # Every row goes through the model, so a bad row stops the program here
-    # instead of reaching the reports.
-    return [Subscriber.model_validate(row_fields(line)) for line in data_lines(path)]
-
-
-def rejection_reason(error: ValidationError) -> str:
-    # One "field: message" part per broken rule, so a row with two problems
-    # shows both.
-    reason: str = ""
-    for detail in error.errors():
-        if reason != "":
-            reason += "; "
-        reason += str(detail["loc"][0]) + ": " + detail["msg"]
-    return reason
-
-
-def our_rules_reason(subscriber: Subscriber, run_date: date) -> str:
+def our_rules_problems(
+    subscriber: Subscriber, line_number: int, run_date: date
+) -> list[Problem]:
     # The model checks each field's shape; these check what the values mean for
     # us. The date rule needs run_date, which the row doesn't carry, so it can't
-    # live in the model. "" means both rules pass.
-    reason: str = ""
+    # live in the model.
+    problems: list[Problem] = []
     # Compare the whole domain: "@example.com" in email would also let
     # example.com.evil.net through.
     if subscriber.email.split("@")[1] != ALLOWED_DOMAIN:
-        reason = "email: must be an @" + ALLOWED_DOMAIN + " address"
+        problems = problems + [
+            Problem(
+                line=line_number,
+                field="email",
+                message="must be an @" + ALLOWED_DOMAIN + " address",
+            )
+        ]
     # Joining on the run date itself has already happened, so it is allowed.
     if subscriber.joined_on > run_date:
-        if reason != "":
-            reason += "; "
-        reason += "joined_on: after the run date"
-    return reason
+        problems = problems + [
+            Problem(line=line_number, field="joined_on", message="after the run date")
+        ]
+    return problems
 
 
-def check_signup(line: str, run_date: date) -> SignupResult:
-    fields: dict[str, str] = row_fields(line)
-    try:
-        subscriber: Subscriber = Subscriber.model_validate(fields)
-    except ValidationError as error:
-        # A refused row is an answer, not a crash: report it and go on.
-        return SignupResult(
-            first_name=fields["first_name"],
-            last_name=fields["last_name"],
-            accepted=False,
-            reason=rejection_reason(error),
+def check_row(line: str, line_number: int, run_date: date) -> RowResult:
+    # Checked before the columns are read by position: too few would crash
+    # row_fields, and too many would silently drop the extra text.
+    found: int = len(line.split(","))
+    if found != COLUMN_COUNT:
+        return RowResult(
+            subscriber=None,
+            problems=[
+                Problem(
+                    line=line_number,
+                    field="columns",
+                    message="expected "
+                    + str(COLUMN_COUNT)
+                    + " columns, found "
+                    + str(found),
+                )
+            ],
         )
+    try:
+        subscriber: Subscriber = Subscriber.model_validate(row_fields(line))
+    except ValidationError as error:
+        # A refused row is a problem to report, not a crash.
+        return RowResult(subscriber=None, problems=model_problems(error, line_number))
     # Our rules run only on rows the model accepted, so joined_on is a real date.
-    reason: str = our_rules_reason(subscriber, run_date)
-    return SignupResult(
-        first_name=fields["first_name"],
-        last_name=fields["last_name"],
-        accepted=reason == "",
-        reason=reason,
-    )
+    problems: list[Problem] = our_rules_problems(subscriber, line_number, run_date)
+    if len(problems) > 0:
+        return RowResult(subscriber=None, problems=problems)
+    return RowResult(subscriber=subscriber, problems=[])
 
 
-def read_signups(path: str, run_date: date) -> list[SignupResult]:
-    return [check_signup(line, run_date) for line in data_lines(path)]
+def read_subscribers(path: str, run_date: date) -> SubscriberFile:
+    # A missing file is the user's mistake, not a bug: one plain sentence,
+    # no traceback.
+    try:
+        # utf-8 is stated so the result doesn't depend on the computer's default.
+        with open(path, encoding="utf-8") as data_file:
+            lines: list[str] = data_file.read().splitlines()
+    except FileNotFoundError:
+        return SubscriberFile(
+            subscribers=[],
+            problems=[],
+            stopped_because="Can't read " + path + ": no such file.",
+        )
+    # An empty file has no header at all, which is wrong columns too.
+    header: str = ""
+    if len(lines) > 0:
+        header = lines[0].strip()
+    if header != EXPECTED_HEADER:
+        return SubscriberFile(
+            subscribers=[],
+            problems=[],
+            stopped_because=path + " has the wrong columns: expected " + EXPECTED_HEADER,
+        )
+    # Every row is checked, even after a bad one, so all problems come out at once.
+    subscribers: list[Subscriber] = []
+    problems: list[Problem] = []
+    # lines[0] is the header (line 1 of the file), so the first row is line 2.
+    line_number: int = 2
+    for line in lines[1:]:
+        row: RowResult = check_row(line, line_number, run_date)
+        if row.subscriber is not None:
+            subscribers = subscribers + [row.subscriber]
+        problems = problems + row.problems
+        line_number += 1
+    return SubscriberFile(subscribers=subscribers, problems=problems, stopped_because="")
 
 
 def count_emails(subscribers: list[Subscriber]) -> int:

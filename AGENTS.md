@@ -18,7 +18,7 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 
 ## 2. Learning progress
 
-**Current position: finished Lesson 14.5 (What a schema holds, and what it lets through).**
+**Current position: finished Lesson 14.6 (Errors as design).**
 
 | Lesson | Title | Status |
 |---|---|---|
@@ -39,15 +39,15 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 | 14.3 | Classes and objects | done |
 | 14.4 | Data models and schemas | done |
 | 14.5 | What a schema holds, and what it lets through | done |
-| 14.6 | Errors as design | next |
-| 14.7 | JSON and REST APIs | |
+| 14.6 | Errors as design | done |
+| 14.7 | JSON and REST APIs | next |
 | 14.8 | Async and await | |
 | 14.9 | Reading SDK-shaped code | |
 | 14.10 | How today's tools realize it | |
 
 Update this table (and the allowed-concepts list below) whenever Musab finishes a lesson.
 
-## 3. Allowed concepts (taught up to 14.5)
+## 3. Allowed concepts (taught up to 14.6)
 
 Use **only** these in project code:
 
@@ -100,6 +100,8 @@ Use **only** these in project code:
 - **Exit codes:** `sys.exit(1)` stops the program at once and hands the shell an exit
   code: `0` means fine, anything else means a problem (scripts and CI read it).
   `echo $?` shows the last command's exit code. Only the CLI (`commands.main`) exits.
+  Ours: `0` fine, `1` the file was read but has problems (all listed), `2` the file
+  can't be read at all (missing, wrong columns).
 - **Text inside text:** `"](http" in line` (`True` if the text appears anywhere in the
   `str`; `not in` is the opposite) and `text.count("](http")` (how many times, as an
   `int`; use it when two on one line must count as two).
@@ -107,21 +109,21 @@ Use **only** these in project code:
 - **The main guard:** `if __name__ == "__main__":` — code inside runs only when the file
   is run directly, not when another file imports it.
 - **Errors seen so far (reading only):** `TypeError`, `ValueError`, `KeyError`,
-  `IndexError`, `AssertionError`.
+  `IndexError`, `AssertionError`, `FileNotFoundError` (`open` on a path that doesn't
+  exist; `read_subscribers` catches it at the edge and turns it into one sentence).
 - **Reading a traceback (13.10):** Python's error report. The message (`KeyError: 'terms'`)
   is on the **last** line, so read from the bottom up; the word ending in `Error` names the
   kind. Each `File "...", line 21` row is one call in the chain, and the `^` marks point at
   the failing part. Skip lines about the runtime itself (e.g. `<frozen runpy>`); start at
-  the first line that names one of our own files. We *read* errors; raising or catching
-  them (`raise`, `try` / `except`) is still not allowed.
+  the first line that names one of our own files. Raising and catching errors came
+  later, in 14.6 (see "Errors as design" below).
 - **Tests (13.11):** a test is a small program that runs our code with chosen inputs and
   checks the outputs with `assert`. Tests are written **before** the code and must first
   fail for the right reason (the function doesn't exist yet — not a typo). pytest is the
   tool that runs Python tests and finds them in a `tests/` folder: each test is a
   `def test_<behavior>() -> None:` function in a `test_*.py` file, one behavior per test,
   named for the behavior it checks. `pytest.raises(...)`
-  (a call that must stop with an error) is for recognising only, since we don't raise
-  errors yet. `git diff <commit> -- tests/` shows whether the tests changed since they
+  (a call that must stop with an error) is for recognising only (not taught yet). `git diff <commit> -- tests/` shows whether the tests changed since they
   were committed (it must print nothing).
 - **Modules (14.1):** a module is one `.py` file with one job. Any name at the top level
   of a file (outside functions) can be imported by another file; our own files are
@@ -209,7 +211,7 @@ Use **only** these in project code:
   writing our own `class X(Parent):` is still not allowed.
   TypeScript's twin is Zod: `z.object({...})`, `z.int().min(0)`, `.safeParse(value)`
   (`result.success`, `result.data`) and `z.infer<typeof Schema>` (recognising only).
-- **`try` / `except` (taught early, before 14.6, with Musab's go-ahead):**
+- **`try` / `except` (taught early with Musab's go-ahead, then covered in 14.6):**
   `try:` runs a block; if it stops with the named error, `except ValidationError as error:`
   runs instead, with the error in `error`. Use it only at the edge, to turn a refused
   record into an answer ("rejected, with the reason"); catch only the one error you
@@ -234,6 +236,25 @@ Use **only** these in project code:
 - **JSON Schema (14.5, recognising only):** both libraries can write a schema out as
   JSON Schema (e.g. the amount rule becomes `"type": "integer", "minimum": 0`). It comes
   back in Chapter 17 (tool inputs for AI models).
+- **Errors as design (14.6):** an exception is an error that stops the normal flow of
+  the program. `raise ValueError("amount must be zero or more")` stops a function on
+  purpose (use Python's own error kinds; writing our own error class needs inheritance,
+  still not allowed); nothing after the `raise` runs. Catching does not fix an error: it
+  is the place where code decides what to do about it, so catch only where the code can
+  do something useful. A run that stops on an error gives exit code `1`.
+- **Refuse loudly, collect everything (14.6):** refuse bad data at the edge, before
+  anything is calculated from it. Don't stop at the first bad row: collect every problem
+  in a `list[str]` and report them all together, each naming the row/record, the field
+  and what is allowed (e.g. `line 5  INV-8304  amountCents must be zero or more`), then a
+  count (`11 valid, 4 errors`). Never fail silently: a catch block must never turn an
+  error into a default value (a blank amount becoming `0`). Refusing has a cost (one bad
+  row stops the run), so stop-everything vs. set-bad-rows-aside is decided per task,
+  by what a bad row would cost; check early that the rule itself is right.
+- **Reviewing error handling (14.6):** for every `try`, ask "which error is this for, and
+  what does it do about it?" If the answer is nothing, remove it. A bare `except:` and
+  `pass` ("do nothing") are the first shapes to question. TypeScript's `throw new
+  Error(...)`, `try { } catch (error) { }` and the empty `catch { }` are the twins
+  (recognising only).
 
 ### Not yet allowed (ask first)
 
@@ -345,11 +366,11 @@ uv run mailroom              # run the program (prints its usage)
 |---|---|
 | Run the program | `uv run mailroom` (prints its usage) |
 | Run any file | `uv run python path/to/file.py` |
-| Subscriber report | `uv run mailroom subscribers` |
+| Subscriber report | `uv run mailroom subscribers [--run-date 2026-11-20]` (bad rows: lists every problem and exits 1) |
 | Joined in the last N days | `uv run mailroom subscribers --since-days 30 [--run-date 2026-11-20]` |
 | Next newsletter send | `uv run mailroom next-send [--run-date 2026-11-20]` |
 | Check an issue against `docs/email-rules.md` | `uv run mailroom check docs/issue-01.md` (prints each problem and exits 1, or prints `OK` and exits 0) |
-| Import new signups | `uv run mailroom import data/new-signups.csv [--run-date 2026-11-20]` (prints each row as `accepted` or `rejected (reason)`) |
+| Import new signups | `uv run mailroom import data/new-signups.csv [--run-date 2026-11-20]` (prints `line N  field: message` per problem and a `2 good, 6 problems in ...` line, exits 1 if any; a missing file or wrong columns prints one sentence and exits 2) |
 | Run the tests | `uv run pytest` (add `-v` to see each test's name) |
 | Type check (strict) | `uv run pyright` |
 | Add a dev tool | `uv add --dev <name>` (ask first) |
@@ -382,7 +403,10 @@ mailroom-live/
 │   ├── test_issue.py         # the Issue class: its links and personalize()
 │   ├── test_check_subject.py # the Subject line rule
 │   ├── test_check_issue.py   # every rule in docs/email-rules.md together
-│   └── test_signups.py       # importing data/new-signups.csv: accepted and rejected rows
+│   ├── test_signups.py       # reading a file into good subscribers and problems (line + field)
+│   └── data/
+│       ├── wrong-columns.csv # a file whose header is wrong, for the exit-2 test
+│       └── short-row.csv     # one row with 5 columns between two good rows
 ├── docs/
 │   ├── email-rules.md    # the rules every newsletter issue must follow
 │   └── issue-01.md       # the first issue
@@ -415,17 +439,25 @@ lesson calls for them.
 - **Data from outside goes through the model before any code uses it.** Every row read
   from a file (or, later, an API or a form) is checked with `Subscriber.model_validate`
   (or the matching model) right where it comes in. Code after that uses only what the
-  model hands back. A refused row is either reported (`mailroom import`) or stops the
-  program (`read_subscribers`); it is never passed on, never patched with a made-up value.
+  model hands back. A refused row becomes a `Problem` (line, field, message) that the
+  commands report; it is never passed on, never patched with a made-up value.
+- **Report every problem with its row.** Reading a file checks every row, even after a
+  bad one, and returns the good records *and* every problem, each naming its file line
+  (the header is line 1) and field. A row with the wrong number of columns (5 or 7) is
+  one problem with field `columns` (`expected 6 columns, found 5`), not a crash. The
+  commands print all problems at once and exit 1, so the whole file can be fixed in one go.
+- **No traceback for a user's mistake.** A missing file or wrong columns is the user's
+  mistake, not a bug: the reader returns one plain sentence (`stopped_because`) and the
+  commands print it and exit 2. Tracebacks are for bugs in our code.
 - **The model checks the shape. Our own rules check the meaning.** The model holds only
   rules that one row can answer on its own and that never change with the day (a real
   email, one of our groups, a real date, consent given). Rules about what a value means
   for us go in our own code after the model, on the record it hands back: e.g.
-  `our_rules_reason` in `subscribers.py` refuses an email outside `@example.com` and a
+  `our_rules_problems` in `subscribers.py` refuses an email outside `@example.com` and a
   `joined_on` after the run date. The date rule can't live in the model: the row doesn't
   carry the run date, and the model must not read the clock.
 - **Pass Subscriber and Issue objects around, never raw rows or raw text.** Only the
-  reading code (`row_fields` / `read_subscribers` / `read_signups` in `subscribers.py`, `parse_issue` / `read_issue` in
+  reading code (`row_fields` / `check_row` / `read_subscribers` in `subscribers.py`, `parse_issue` / `read_issue` in
   `issue.py`) looks at columns or raw lines. Every other function takes a
   `list[Subscriber]` or an `Issue` and reads named fields (`subscriber.group`,
   `issue.links`). Why: a typo in a field name is caught by Pyright before the program

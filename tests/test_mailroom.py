@@ -15,12 +15,14 @@ from mailroom.subscribers import (
     subscriber_report,
 )
 
-# The path is relative to the project folder, so run pytest from there.
-subscribers: list[Subscriber] = read_subscribers("data/subscribers.csv")
-
 # Every date test uses a fixed run date, never today's, so it gives the same answer
 # whenever it runs. Expected results are written down in notes/predictions.md.
 run_date: date = date.fromisoformat("2026-11-20")
+
+# The path is relative to the project folder, so run pytest from there.
+subscribers: list[Subscriber] = read_subscribers(
+    "data/subscribers.csv", run_date
+).subscribers
 
 def one_subscriber(joined_on: str) -> list[Subscriber]:
     # A one-subscriber list, so a boundary test checks only that one date.
