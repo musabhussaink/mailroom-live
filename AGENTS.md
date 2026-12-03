@@ -84,6 +84,13 @@ Use **only** these in project code:
 - **Command-line words:** `import sys` and `sys.argv` (a list: `[0]` is the file that
   was run, `[1]` onwards are the words typed after it). `sys` and `datetime` are the only
   modules from outside the project allowed so far.
+- **Exit codes:** `sys.exit(1)` stops the program at once and hands the shell an exit
+  code: `0` means fine, anything else means a problem (scripts and CI read it).
+  `echo $?` shows the last command's exit code. Only the CLI (main guard) exits.
+- **Text inside text:** `"](http" in line` (`True` if the text appears anywhere in the
+  `str`; `not in` is the opposite) and `text.count("](http")` (how many times, as an
+  `int`; use it when two on one line must count as two).
+- **Joining lists:** `list_a + list_b` gives one new list with the items of both, in order.
 - **The main guard:** `if __name__ == "__main__":` — code inside runs only when the file
   is run directly, not when another file imports it.
 - **Errors seen so far (reading only):** `TypeError`, `ValueError`, `KeyError`,
@@ -209,6 +216,7 @@ uv run python main.py        # run the program
 | Subscriber report | `uv run python mailroom.py subscribers` |
 | Joined in the last N days | `uv run python mailroom.py subscribers --since-days 30 [--run-date 2026-11-20]` |
 | Next newsletter send | `uv run python mailroom.py next-send [--run-date 2026-11-20]` |
+| Check an issue against `docs/email-rules.md` | `uv run mailroom.py check docs/issue-01.md` (prints each problem and exits 1, or prints `OK` and exits 0) |
 | Run the tests | `uv run pytest` (add `-v` to see each test's name) |
 | Type check (strict) | `uv run pyright` |
 | Add a dev tool | `uv add --dev <name>` (ask first) |
@@ -230,9 +238,14 @@ mailroom-live/
 ├── AGENTS.md         # this file: rules, progress, commands
 ├── README.md         # short human intro
 ├── main.py           # entry point (run with uv run python main.py)
-├── mailroom.py       # the mailroom's logic + its command line (subscribers, next-send)
+├── mailroom.py       # the mailroom's logic + its command line (subscribers, next-send, check)
 ├── tests/
-│   └── test_mailroom.py  # pytest tests for mailroom.py (uv run pytest)
+│   ├── test_mailroom.py      # pytest tests for mailroom.py (uv run pytest)
+│   ├── test_check_subject.py # the Subject line rule
+│   └── test_check_issue.py   # every rule in docs/email-rules.md together
+├── docs/
+│   ├── email-rules.md    # the rules every newsletter issue must follow
+│   └── issue-01.md       # the first issue
 ├── data/
 │   └── subscribers.csv
 ├── notes/
