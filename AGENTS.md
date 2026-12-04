@@ -562,7 +562,8 @@ mailroom-live/
 │   └── new-signups.csv   # new signups to import (some rows are meant to be rejected)
 ├── outbox/           # plan.json from `mailroom send --dry-run` (made by each run, not in git)
 ├── notes/
-│   └── predictions.md  # decisions and expected results, written before the code
+│   ├── predictions.md  # decisions and expected results, written before the code
+│   └── sdk_send_one.py # send-one again with the Resend SDK, to compare (nothing imports it)
 ├── pyproject.toml    # project info + mailroom command + build + Pyright + pytest + dev tools
 ├── uv.lock           # exact versions (commit it, never edit by hand)
 ├── .python-version   # pins Python 3.14 for uv
@@ -658,7 +659,9 @@ lesson calls for them.
 - Dependencies: `pydantic[email]` (the schema library; `email` adds `email-validator`
   for `EmailStr`), `httpx` (the HTTP client for send-one, and its `MockTransport` for
   tests; installed 2026-12-04 with Musab's go-ahead), `pyright` and `pytest` (both dev),
-  plus the build backend
+  `resend==2.53.3` (dev, the official Resend SDK, only for `notes/sdk_send_one.py`; it
+  brings `requests`, `urllib3` and `charset-normalizer`; pinned to a release over two
+  weeks old; installed 2026-12-04 with Musab's go-ahead), plus the build backend
   `uv_build` (uv's own; it installs the package so `uv run mailroom` works). Don't add
   any other without asking and explaining.
 
