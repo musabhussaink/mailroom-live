@@ -317,7 +317,19 @@ Use **only** these in project code:
 - **What the practice server really does (live runs, 2026-12-04):** it answers `404`
   for a missing email whatever key is sent, `422` for a missing body field (naming only
   the first one), and accepted a wrong key without a `401`. So our `401` handling is
-  tested only against the fake server.
+  tested only against the fake server. It does honor `Idempotency-Key`: the same key
+  and body again gives `200` with the first email's id and sends nothing new; the same
+  key with a different body gives `409` (`invalid_idempotent_request`).
+- **Retrying with growing waits (taught with the retry change):** try again only when a
+  later try can succeed: no answer at all (no connection, a timeout), `429`, or a `5xx`.
+  Wait a little longer before each new try (`RETRY_WAITS = [0.5, 1.0]` in `deliver.py`:
+  at most 3 tries), then stop and report the last answer. Tests pass waits of `0`.
+- **Idempotency keys (taught with the retry change):** a retry is only safe if sending
+  twice can't deliver twice: when a try times out we can't tell whether it arrived. An
+  `Idempotency-Key` header names the email; the server sends it once per key and
+  answers every repeat with the same id. Ours is the issue file's name and the
+  recipient (`issue-01:ayesha.khan@example.com`), never the subject, so a changed email
+  under an old key gets a `409` instead of going out again.
 - **A fake server for tests (`httpx.MockTransport`, taught with send-one):**
   `httpx.Client(transport=httpx.MockTransport(handle))` sends every request to our own
   function `handle(request: httpx.Request) -> httpx.Response` instead of the network,
@@ -510,8 +522,8 @@ environment variables (`.env.example` shows them; real values never go in git):
 | Check an issue against `docs/email-rules.md` | `uv run mailroom check docs/issue-01.md` (prints each problem and exits 1, or prints `OK` and exits 0) |
 | Import new signups | `uv run mailroom import data/new-signups.csv [--run-date 2026-11-20]` (prints `line N  field: message` per problem and a `2 good, 6 problems in ...` line, exits 1 if any; a missing file or wrong columns prints one sentence and exits 2) |
 | Plan a send (dry run) | `uv run mailroom send docs/issue-01.md --dry-run [--run-date 2026-12-07]` (checks the issue first: problems print and exit 1, no plan; otherwise writes `outbox/plan.json`, one entry per subscriber. Without `--dry-run` it refuses and exits 2) |
-| Send the whole plan (practice server) | `uv run mailroom send docs/issue-01.md --run-date 2026-12-07 --latency 0.3 [--at-once 5]` (builds the plan like `--dry-run`, waits the latency before each request, sends one by one, or at most N at once with `--at-once N`; prints each failed recipient and `Sent 24 of 24 emails ... in N ms`, exits 1 if any failed. A bad `--latency` / `--at-once` or a non-localhost server exits 2) |
-| Send one email (practice server) | `uv run mailroom send-one docs/issue-01.md --to delivered@resend.dev` (refuses a non-localhost server or a recipient outside `@example.com` / `@resend.dev` and exits 2; issue problems exit 1; otherwise prints the status code and id, reads the email back and prints its status. `{{first_name}}` becomes `there`) |
+| Send the whole plan (practice server) | `uv run mailroom send docs/issue-01.md --run-date 2026-12-07 --latency 0.3 [--at-once 5]` (builds the plan like `--dry-run`, waits the latency before each request, sends one by one, or at most N at once with `--at-once N`; retries no answer / `429` / `5xx` up to 3 tries, each email with its own idempotency key, so a second run sends nothing new; prints each failed recipient and `Sent 24 of 24 emails ... in N ms`, exits 1 if any failed. A bad `--latency` / `--at-once` or a non-localhost server exits 2) |
+| Send one email (practice server) | `uv run mailroom send-one docs/issue-01.md --to delivered@resend.dev` (refuses a non-localhost server or a recipient outside `@example.com` / `@resend.dev` and exits 2; issue problems exit 1; otherwise prints the status code and id, reads the email back and prints its status. `{{first_name}}` becomes `there`. Retries like `send`; the key is `issue-01:<address>`, so sending again gives the same id, and the same key with a changed issue gets a `409`) |
 | Run the tests | `uv run pytest` (add `-v` to see each test's name) |
 | Type check (strict) | `uv run pyright` |
 | Add a dev tool | `uv add --dev <name>` (ask first) |
@@ -551,6 +563,7 @@ mailroom-live/
 │   ├── test_send.py          # the send plan: 24 entries, nothing unfilled, no plan on a bad issue
 │   ├── test_deliver.py       # send-one: both guards, what is sent, the answers (fake server)
 │   ├── test_send_all.py      # sending at once: the order is kept, never more than 5, really 5 together
+│   ├── test_retry.py         # retrying only no answer / 429 / 5xx, at most 3 tries, one key per email
 │   └── data/
 │       ├── wrong-columns.csv # a file whose header is wrong, for the exit-2 test
 │       └── short-row.csv     # one row with 5 columns between two good rows
@@ -631,19 +644,32 @@ lesson calls for them.
   guard without Musab's go-ahead.
 - **Handle each status on purpose. Never retry a 4xx.** Every status code we expect
   gets its own branch and its own plain message: in `deliver.py` a `422` shows the
-  server's own `message` (read through the `ServerError` model), a `404` from
-  `get_email` names the unknown id, and no connection says the practice server is not
-  running and how to start it. Any other status shows `server answered <code>: <body>`.
-  A 4xx means the request itself is wrong, so sending it again gets the same answer;
-  nothing in the code retries. Tests check each request is sent exactly once.
+  server's own `message` (read through the `ServerError` model), a `409` says the
+  idempotency key was already used for a different email, a `404` from `get_email`
+  names the unknown id, and no connection says the practice server is not running and
+  how to start it. Any other status shows `server answered <code>: <body>`.
   `send_email` and `send_email_async` share one `send_result`, so both handle every
   status the same way.
+- **Retry only what can succeed later.** A send is tried again only after no
+  connection, a timeout, a `429` or a `5xx` (`can_succeed_later` in `deliver.py`), at
+  most 3 tries, with growing waits (`RETRY_WAITS`). A 4xx (`400`, `401`, `404`, `409`,
+  `422`) means the request itself is wrong, so sending it again gets the same answer: it
+  is never retried, and tests check it is sent exactly once. Never retry forever, and
+  never add a retry anywhere else (`get_email` is not retried).
+- **Every send has an idempotency key.** Every `POST /emails` carries an
+  `Idempotency-Key` header, the same on every try of that email, so a retry can never
+  send an email twice. The key comes from `idempotency_key(issue_path, to)` in
+  `send.py` (the issue file's name and the recipient, never the subject), is stored on
+  each plan `Entry` (and in `outbox/plan.json`), and is a required parameter of
+  `send_email` / `send_email_async`, so no send can leave it out. Checked live on
+  2026-12-04: send-one twice gave the same id and one email; the same key with another
+  subject got a `409`; the whole plan sent twice added 24 emails, then 0.
 - **Send with a limit on how many at once.** Sending many emails together always goes
   through an `asyncio.Semaphore` (`send_at_once` in `send_all.py`, `--at-once N`, 1 or
   more), never a bare `gather` over the whole list: the practice server, and any real
   one, can take only so many requests at once. Results come back in the plan's order, so
-  each result still lines up with its recipient. The wait (`--latency`) sits inside the
-  limit, every send still goes through both guards, and nothing is retried. Tests check
+  each result still lines up with its recipient. The wait (`--latency`) and every retry
+  sit inside the limit, and every send still goes through both guards. Tests check
   the order, the limit and that the limit is really reached, against a slow fake
   server. Checked live on 2026-12-04 with
   `--latency 0.3`: one by one about 7.4 s, `--at-once 5` about 1.6 s, and each of the 24

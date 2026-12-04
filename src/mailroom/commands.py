@@ -12,6 +12,7 @@ import httpx
 
 from mailroom.checks import check_issue
 from mailroom.deliver import (
+    RETRY_WAITS,
     EmailStatusResult,
     SendResult,
     check_recipient,
@@ -20,7 +21,7 @@ from mailroom.deliver import (
     send_email,
 )
 from mailroom.issue import Issue, read_issue
-from mailroom.send import PlanResult, SendPlan, fill_text, plan_send
+from mailroom.send import PlanResult, SendPlan, fill_text, idempotency_key, plan_send
 from mailroom.send_all import send_at_once, send_one_by_one
 from mailroom.subscribers import (
     SubscriberFile,
@@ -161,7 +162,9 @@ def main() -> None:
 def plan_or_stop(issue_path: str, run_date: date) -> SendPlan:
     recipients: SubscriberFile = read_subscribers(SUBSCRIBERS_PATH, run_date)
     stop_on_problems(recipients, SUBSCRIBERS_PATH)
-    result: PlanResult = plan_send(read_issue(issue_path), recipients.subscribers, run_date)
+    result: PlanResult = plan_send(
+        read_issue(issue_path), recipients.subscribers, run_date, issue_path
+    )
     for problem in result.problems:
         print(problem)
     if result.plan is None:
@@ -209,7 +212,9 @@ def send_plan(plan: SendPlan, latency_text: str, at_once_text: str) -> None:
     if at_once_text == "":
         how: str = "one by one"
         with httpx.Client() as client:
-            results: list[SendResult] = send_one_by_one(client, url, key, plan.entries, latency)
+            results: list[SendResult] = send_one_by_one(
+                client, url, key, plan.entries, latency, RETRY_WAITS
+            )
     else:
         limit: int = limit_or_stop(at_once_text)
         how = "at most " + str(limit) + " at once"
@@ -242,7 +247,7 @@ async def send_all_at_once(
     plan: SendPlan, url: str, key: str, latency: float, limit: int
 ) -> list[SendResult]:
     async with httpx.AsyncClient() as client:
-        return await send_at_once(client, url, key, plan.entries, latency, limit)
+        return await send_at_once(client, url, key, plan.entries, latency, limit, RETRY_WAITS)
 
 
 def send_one(issue_path: str, to: str) -> None:
@@ -264,7 +269,14 @@ def send_one(issue_path: str, to: str) -> None:
         sys.exit(1)
     with httpx.Client() as client:
         sent: SendResult = send_email(
-            client, url, key, to, issue.subject, fill_text(issue, SEND_ONE_FIRST_NAME)
+            client,
+            url,
+            key,
+            to,
+            issue.subject,
+            fill_text(issue, SEND_ONE_FIRST_NAME),
+            idempotency_key(issue_path, to),
+            RETRY_WAITS,
         )
         if sent.status_code is not None:
             print("Status code: " + str(sent.status_code))

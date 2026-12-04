@@ -4,8 +4,13 @@
 # through a model before it is used. Both guards run inside the functions that
 # send, so no caller can skip them.
 # The caller hands in the httpx.Client, so tests can use a fake server.
-# Tested by tests/test_deliver.py.
+# A send is tried again only when a later try can succeed (no answer, a 429 or
+# a 5xx), at most 1 + len(waits) times, and every try carries the same
+# Idempotency-Key, so the server sends the email once however many tries reach it.
+# Tested by tests/test_deliver.py and tests/test_retry.py.
 
+import asyncio
+import time
 from dataclasses import dataclass
 
 import httpx
@@ -20,6 +25,9 @@ ALLOWED_HOST: str = "localhost"
 ALLOWED_ENDINGS: list[str] = ["@example.com", "@resend.dev"]
 # The practice server is the emulate package from npm; this is how it starts.
 START_COMMAND: str = "npx emulate@0.12.3 start --service resend"
+# The wait before each try after the first: growing, so a busy server gets more
+# room each time. Two waits means at most 3 tries.
+RETRY_WAITS: list[float] = [0.5, 1.0]
 
 
 class Recipient(BaseModel):
@@ -106,6 +114,10 @@ def auth_headers(key: str) -> dict[str, str]:
     return {"Authorization": "Bearer " + key}
 
 
+def send_headers(key: str, idempotency_key: str) -> dict[str, str]:
+    return {"Authorization": "Bearer " + key, "Idempotency-Key": idempotency_key}
+
+
 def server_said(response: httpx.Response) -> str:
     return "server answered " + str(response.status_code) + ": " + response.text
 
@@ -134,11 +146,19 @@ def send_guard_problem(url: str, to: str) -> str:
 def send_result(response: httpx.Response) -> SendResult:
     # Shared by send_email and send_email_async, so both handle every status
     # the same way.
-    # Each status on purpose, and never a retry: a 4xx means the request itself
-    # is wrong, so sending it again gets the same answer.
+    # Each status on purpose. Whether to try again is decided by
+    # can_succeed_later, never here.
     if response.status_code == 422:
         return SendResult(
             status_code=response.status_code, email_id=None, problem=refused_email(response)
+        )
+    # The same key with a different email: sending again can't fix that.
+    if response.status_code == 409:
+        return SendResult(
+            status_code=response.status_code,
+            email_id=None,
+            problem="the idempotency key was already used for a different email: "
+            + response.text,
         )
     # Check the status before reading the body: an error body is not an email.
     if response.status_code != 200:
@@ -156,15 +176,22 @@ def send_result(response: httpx.Response) -> SendResult:
     return SendResult(status_code=response.status_code, email_id=sent.id, problem="")
 
 
-def send_email(
-    client: httpx.Client, url: str, key: str, to: str, subject: str, text: str
+def can_succeed_later(result: SendResult) -> bool:
+    # No answer at all (no connection, timed out), too many requests, or the
+    # server's own trouble. Any other 4xx means the request itself is wrong.
+    if result.status_code is None:
+        return True
+    return result.status_code == 429 or result.status_code >= 500
+
+
+def send_once(
+    client: httpx.Client, url: str, key: str, to: str, subject: str, text: str, idempotency_key: str
 ) -> SendResult:
-    guard_problem: str = send_guard_problem(url, to)
-    if guard_problem != "":
-        return SendResult(status_code=None, email_id=None, problem=guard_problem)
     try:
         response: httpx.Response = client.post(
-            url + "/emails", headers=auth_headers(key), json=email_body(to, subject, text)
+            url + "/emails",
+            headers=send_headers(key, idempotency_key),
+            json=email_body(to, subject, text),
         )
     # Any failure to talk to the server at all: refused, timed out, cut off.
     except httpx.TransportError:
@@ -172,21 +199,72 @@ def send_email(
     return send_result(response)
 
 
-# The same send for an httpx.AsyncClient: while this one waits for its answer,
-# other sends can run.
-async def send_email_async(
-    client: httpx.AsyncClient, url: str, key: str, to: str, subject: str, text: str
+def send_email(
+    client: httpx.Client,
+    url: str,
+    key: str,
+    to: str,
+    subject: str,
+    text: str,
+    idempotency_key: str,
+    waits: list[float],
 ) -> SendResult:
     guard_problem: str = send_guard_problem(url, to)
     if guard_problem != "":
         return SendResult(status_code=None, email_id=None, problem=guard_problem)
+    result: SendResult = send_once(client, url, key, to, subject, text, idempotency_key)
+    for wait in waits:
+        if not can_succeed_later(result):
+            return result
+        time.sleep(wait)
+        result = send_once(client, url, key, to, subject, text, idempotency_key)
+    return result
+
+
+async def send_once_async(
+    client: httpx.AsyncClient,
+    url: str,
+    key: str,
+    to: str,
+    subject: str,
+    text: str,
+    idempotency_key: str,
+) -> SendResult:
     try:
         response: httpx.Response = await client.post(
-            url + "/emails", headers=auth_headers(key), json=email_body(to, subject, text)
+            url + "/emails",
+            headers=send_headers(key, idempotency_key),
+            json=email_body(to, subject, text),
         )
     except httpx.TransportError:
         return SendResult(status_code=None, email_id=None, problem=not_running(url))
     return send_result(response)
+
+
+# The same send for an httpx.AsyncClient: while this one waits for its answer,
+# or between tries, other sends can run.
+async def send_email_async(
+    client: httpx.AsyncClient,
+    url: str,
+    key: str,
+    to: str,
+    subject: str,
+    text: str,
+    idempotency_key: str,
+    waits: list[float],
+) -> SendResult:
+    guard_problem: str = send_guard_problem(url, to)
+    if guard_problem != "":
+        return SendResult(status_code=None, email_id=None, problem=guard_problem)
+    result: SendResult = await send_once_async(
+        client, url, key, to, subject, text, idempotency_key
+    )
+    for wait in waits:
+        if not can_succeed_later(result):
+            return result
+        await asyncio.sleep(wait)
+        result = await send_once_async(client, url, key, to, subject, text, idempotency_key)
+    return result
 
 
 def get_email(client: httpx.Client, url: str, key: str, email_id: str) -> EmailStatusResult:
