@@ -6,9 +6,19 @@ import os
 import sys
 from datetime import date
 
+import httpx
+
 from mailroom.checks import check_issue
-from mailroom.issue import read_issue
-from mailroom.send import PlanResult, plan_send
+from mailroom.deliver import (
+    EmailStatusResult,
+    SendResult,
+    check_recipient,
+    check_server_url,
+    get_email,
+    send_email,
+)
+from mailroom.issue import Issue, read_issue
+from mailroom.send import PlanResult, fill_text, plan_send
 from mailroom.subscribers import (
     SubscriberFile,
     next_send,
@@ -23,13 +33,21 @@ USAGE: str = (
     + "  uv run mailroom next-send [--run-date YYYY-MM-DD]\n"
     + "  uv run mailroom check <issue file>\n"
     + "  uv run mailroom import <signups file> [--run-date YYYY-MM-DD]\n"
-    + "  uv run mailroom send <issue file> --dry-run [--run-date YYYY-MM-DD]"
+    + "  uv run mailroom send <issue file> --dry-run [--run-date YYYY-MM-DD]\n"
+    + "  uv run mailroom send-one <issue file> --to <address>"
 )
 
 SUBSCRIBERS_PATH: str = "data/subscribers.csv"
 # outbox/ is kept out of git: a plan is made fresh by each run.
 OUTBOX_FOLDER: str = "outbox"
 PLAN_PATH: str = "outbox/plan.json"
+# The server and its key come from the environment, never from the code. The
+# defaults are the practice server's own address and practice key.
+DEFAULT_API_URL: str = "http://localhost:4000"
+DEFAULT_API_KEY: str = "re_practice"
+# send-one goes to someone who may not be a subscriber, so there is no first
+# name to fill in: "Hi {{first_name}}," becomes "Hi there,".
+SEND_ONE_FIRST_NAME: str = "there"
 
 
 def option_value(args: list[str], name: str) -> str:
@@ -135,8 +153,44 @@ def main() -> None:
             + PLAN_PATH
             + " (dry run: nothing sent)"
         )
+    elif command == "send-one" and len(args) > 2 and option_value(args, "--to") != "":
+        send_one(args[2], option_value(args, "--to"))
     else:
         print(USAGE)
+
+
+def send_one(issue_path: str, to: str) -> None:
+    url: str = os.environ.get("RESEND_API_URL", DEFAULT_API_URL)
+    key: str = os.environ.get("RESEND_API_KEY", DEFAULT_API_KEY)
+    # Refused before anything is read or sent. send_email checks again, so the
+    # guards hold even for code that calls it without coming through here.
+    for refusal in [check_server_url(url), check_recipient(to)]:
+        if refusal != "":
+            print(refusal)
+            sys.exit(2)
+    issue: Issue = read_issue(issue_path)
+    problems: list[str] = check_issue(issue)
+    for problem in problems:
+        print(problem)
+    # A passing check means the subject is there; testing for None as well lets
+    # Pyright know subject is a str below.
+    if len(problems) > 0 or issue.subject is None:
+        sys.exit(1)
+    with httpx.Client() as client:
+        sent: SendResult = send_email(
+            client, url, key, to, issue.subject, fill_text(issue, SEND_ONE_FIRST_NAME)
+        )
+        if sent.status_code is not None:
+            print("Status code: " + str(sent.status_code))
+        if sent.problem != "" or sent.email_id is None:
+            print(sent.problem)
+            sys.exit(1)
+        print("Id: " + sent.email_id)
+        email: EmailStatusResult = get_email(client, url, key, sent.email_id)
+        if email.problem != "" or email.status is None:
+            print(email.problem)
+            sys.exit(1)
+        print("Status: " + email.status)
 
 
 if __name__ == "__main__":

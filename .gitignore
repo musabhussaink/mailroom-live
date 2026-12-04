@@ -13,3 +13,6 @@ __pycache__/
 
 # mailroom send --dry-run output
 outbox/
+
+# Real environment values (keys) never go in git; .env.example shows the shape.
+.env

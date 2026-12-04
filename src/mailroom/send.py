@@ -42,12 +42,18 @@ class PlanResult:
     problems: list[str]
 
 
-def fill_placeholders(issue: Issue, subscriber: Subscriber) -> str:
+# Takes a first name rather than a Subscriber, so send-one can fill in an issue
+# for a recipient who isn't on the subscriber list.
+def fill_text(issue: Issue, first_name: str) -> str:
     return (
-        issue.personalize(subscriber.first_name)
+        issue.personalize(first_name)
         .replace(COMPANY_ADDRESS_PLACEHOLDER, COMPANY_ADDRESS)
         .replace(UNSUBSCRIBE_URL_PLACEHOLDER, UNSUBSCRIBE_URL)
     )
+
+
+def fill_placeholders(issue: Issue, subscriber: Subscriber) -> str:
+    return fill_text(issue, subscriber.first_name)
 
 
 def plan_send(issue: Issue, subscribers: list[Subscriber], run_date: date) -> PlanResult:

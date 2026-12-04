@@ -96,8 +96,9 @@ Use **only** these in project code:
 - **Command-line words:** `import sys` and `sys.argv` (a list: `[0]` is the file that
   was run, `[1]` onwards are the words typed after it). `sys`, `datetime`, (from 14.2)
   `typing` and `dataclasses` are the only modules from outside the project allowed so far,
-  plus `os` for `os.makedirs` only and the `pydantic` package (see "Pydantic models" and
-  "Writing the send plan" below).
+  plus `os` for `os.makedirs` and `os.environ.get` only, and the `pydantic` and `httpx`
+  packages (see "Pydantic models", "Writing the send plan", "Environment variables" and
+  "httpx requests" below).
 - **Exit codes:** `sys.exit(1)` stops the program at once and hands the shell an exit
   code: `0` means fine, anything else means a problem (scripts and CI read it).
   `echo $?` shows the last command's exit code. Only the CLI (`commands.main`) exits.
@@ -284,8 +285,9 @@ Use **only** these in project code:
   The live run is the real picture.
 - **For recognising only (14.7):** the lesson's Python client uses `httpx.get(...)` and
   reads the key with `os.environ["AP_API_KEY"]`; TypeScript's `fetch`, `await
-  response.json()` and `process.env.AP_API_KEY` are the twins. Not in our code yet (see
-  below).
+  response.json()` and `process.env.AP_API_KEY` are the twins. Our code now uses httpx
+  and `os.environ.get` (see the next three entries); `os.environ["..."]` stays for
+  recognising only.
 - **Writing the send plan (added with Musab's go-ahead for `mailroom send --dry-run`):**
   `os.makedirs("outbox", exist_ok=True)` makes the folder (and does nothing if it is
   already there). `with open(path, "w", encoding="utf-8") as f:` opens a file for
@@ -297,18 +299,45 @@ Use **only** these in project code:
   program wrote can be edited by hand, left half-written or come from an older version,
   so it goes through a model too: `SendPlan.model_validate_json(text)` checks the JSON
   text and returns the `SendPlan`, or stops with a `ValidationError`.
+- **Environment variables (taught with Musab's go-ahead for `mailroom send-one`):**
+  `os.environ.get("RESEND_API_URL", "http://localhost:4000")` reads a variable the
+  shell hands the program, or the default when it is **missing**. A variable set to
+  nothing (`RESEND_API_URL= uv run ...`) gives `""`, not the default, so check the value
+  you got. `NAME=value command` sets it for that one command. Only `commands.py` reads
+  the environment (like the clock); other modules get the values passed in.
+- **httpx requests (taught with send-one; httpx installed with Musab's go-ahead):**
+  `httpx.get(url, headers={...})` and `httpx.post(url, headers={...}, json={...})`
+  send a request and wait for the answer (`json=` turns a dict into a JSON body).
+  `response.status_code` is an `int`, `response.text` the body as a `str`. Our code
+  sends through an `httpx.Client` handed in by the caller (`client.post(...)`), opened
+  with `with httpx.Client() as client:` in `commands.py`. The key goes in the header
+  `Authorization: Bearer <key>`. `422` means the body broke the server's rules (fix the
+  request, like `400`). `httpx.TransportError` means no answer came back at all (server
+  not running, timed out); we catch it at the edge and turn it into one sentence.
+- **What the practice server really does (live runs, 2026-12-04):** it answers `404`
+  for a missing email whatever key is sent, `422` for a missing body field (naming only
+  the first one), and accepted a wrong key without a `401`. So our `401` handling is
+  tested only against the fake server.
+- **A fake server for tests (`httpx.MockTransport`, taught with send-one):**
+  `httpx.Client(transport=httpx.MockTransport(handle))` sends every request to our own
+  function `handle(request: httpx.Request) -> httpx.Response` instead of the network,
+  so tests need no server. `httpx.Response(200, text='{"id": "abc"}')` builds the
+  answer; the handler can also record each request so the test checks what was sent
+  (`request.method`, `str(request.url)`, `request.headers["Authorization"]`). Passing
+  a method as a value (`MockTransport(self.handle)`) works like passing a `lambda` as a
+  sort key.
 
 ### Not yet allowed (ask first)
 
 Not taught yet, so **do not use** without Musab's go-ahead: f-strings, `import` of
 anything outside the project other than `sys`, `datetime`, `typing.Literal`,
-`dataclasses.dataclass`, `os` (for `os.makedirs`) and `pydantic`, `pathlib`,
-`datetime.now()`,
-`strftime` / `strptime`, timezones, `cast`, any `os` use other than `os.makedirs`,
+`dataclasses.dataclass`, `os` (for `os.makedirs` and `os.environ.get`), `pydantic` and
+`httpx`, `pathlib`, `datetime.now()`,
+`strftime` / `strptime`, timezones, `cast`, any other `os` use,
 file writing outside `commands.py`, inheritance (writing
-`class X(Parent):` ourselves), third-party libraries other than `pydantic` (including
-`httpx`), `os.environ` and reading `.env` files, network calls to an API,
-`async` / `await`, pytest features beyond plain test functions
+`class X(Parent):` ourselves), third-party libraries other than `pydantic` and `httpx`,
+reading `.env` files (e.g. `python-dotenv`), network calls to anything but the local
+practice server, `async` / `await`, pytest features beyond plain test functions
 and `assert` (fixtures, `parametrize`, `pytest.raises`).
 
 **Rule:** if something new would genuinely help, **stop and name it in one line**
@@ -406,6 +435,14 @@ uv sync                      # create .venv and install dev tools from uv.lock
 uv run mailroom              # run the program (prints its usage)
 ```
 
+`mailroom send-one` talks to the local practice email server. It reads two
+environment variables (`.env.example` shows them; real values never go in git):
+
+| Variable | Default | What |
+|---|---|---|
+| `RESEND_API_URL` | `http://localhost:4000` | the server's address; anything but `localhost` is refused |
+| `RESEND_API_KEY` | `re_practice` | the key, sent as `Authorization: Bearer <key>` |
+
 ## 6. Commands
 
 | What | Command |
@@ -418,6 +455,7 @@ uv run mailroom              # run the program (prints its usage)
 | Check an issue against `docs/email-rules.md` | `uv run mailroom check docs/issue-01.md` (prints each problem and exits 1, or prints `OK` and exits 0) |
 | Import new signups | `uv run mailroom import data/new-signups.csv [--run-date 2026-11-20]` (prints `line N  field: message` per problem and a `2 good, 6 problems in ...` line, exits 1 if any; a missing file or wrong columns prints one sentence and exits 2) |
 | Plan a send (dry run) | `uv run mailroom send docs/issue-01.md --dry-run [--run-date 2026-12-07]` (checks the issue first: problems print and exit 1, no plan; otherwise writes `outbox/plan.json`, one entry per subscriber. Without `--dry-run` it refuses and exits 2) |
+| Send one email (practice server) | `uv run mailroom send-one docs/issue-01.md --to delivered@resend.dev` (refuses a non-localhost server or a recipient outside `@example.com` / `@resend.dev` and exits 2; issue problems exit 1; otherwise prints the status code and id, reads the email back and prints its status. `{{first_name}}` becomes `there`) |
 | Run the tests | `uv run pytest` (add `-v` to see each test's name) |
 | Type check (strict) | `uv run pyright` |
 | Add a dev tool | `uv add --dev <name>` (ask first) |
@@ -445,6 +483,7 @@ mailroom-live/
 │       ├── issue.py          # the Issue class: reading an issue file, personalize()
 │       ├── checks.py         # the rules in docs/email-rules.md
 │       ├── send.py           # the send plan: one filled-in email per subscriber
+│       ├── deliver.py        # sending one email to the practice server and reading it back
 │       └── commands.py       # the command line: the only module that prints
 ├── tests/
 │   ├── test_mailroom.py      # subscribers, dates and option_value (uv run pytest)
@@ -453,6 +492,7 @@ mailroom-live/
 │   ├── test_check_issue.py   # every rule in docs/email-rules.md together
 │   ├── test_signups.py       # reading a file into good subscribers and problems (line + field)
 │   ├── test_send.py          # the send plan: 24 entries, nothing unfilled, no plan on a bad issue
+│   ├── test_deliver.py       # send-one: both guards, what is sent, the answers (fake server)
 │   └── data/
 │       ├── wrong-columns.csv # a file whose header is wrong, for the exit-2 test
 │       └── short-row.csv     # one row with 5 columns between two good rows
@@ -468,7 +508,8 @@ mailroom-live/
 ├── pyproject.toml    # project info + mailroom command + build + Pyright + pytest + dev tools
 ├── uv.lock           # exact versions (commit it, never edit by hand)
 ├── .python-version   # pins Python 3.14 for uv
-└── .gitignore
+├── .env.example      # the environment variables send-one reads (no real values)
+└── .gitignore        # also keeps .env out of git
 ```
 
 Keep it flat and simple. New folders (e.g. `data/`, `tests/`) are added only when a
@@ -519,6 +560,16 @@ lesson calls for them.
 - **Only the commands module prints.** `commands.py` is the only place that calls
   `print(...)`, `sys.exit(...)` and writes files (`outbox/plan.json`). Every other module returns values, so the tests can
   check them.
+- **The key and the address come from the environment.** `RESEND_API_KEY` and
+  `RESEND_API_URL` are read with `os.environ.get` only in `commands.py`, then passed in
+  as parameters. A key is never written in code, tests or commits; tests use a fake
+  server and need neither.
+- **Sending works only against localhost.** `check_server_url` in `deliver.py` refuses
+  any server whose host isn't exactly `localhost` (so `127.0.0.1`,
+  `localhost.evil.com`, `https://api.resend.com` and `""` are all refused), and
+  `check_recipient` refuses anyone outside `@example.com` / `@resend.dev`. Both run
+  inside `send_email` / `get_email`, so no caller can skip them. Never loosen either
+  guard without Musab's go-ahead.
 - Money is always whole cents in an `int`.
 - **Dates: only the CLI may read today's date.** `date.today()` is called only inside
   `main()` in `commands.py`, and only when `--run-date` isn't given. Every
@@ -528,7 +579,9 @@ lesson calls for them.
 - Comments explain *why*, not *what*.
 - No dead or commented-out code.
 - Dependencies: `pydantic[email]` (the schema library; `email` adds `email-validator`
-  for `EmailStr`), `pyright` and `pytest` (both dev), plus the build backend
+  for `EmailStr`), `httpx` (the HTTP client for send-one, and its `MockTransport` for
+  tests; installed 2026-12-04 with Musab's go-ahead), `pyright` and `pytest` (both dev),
+  plus the build backend
   `uv_build` (uv's own; it installs the package so `uv run mailroom` works). Don't add
   any other without asking and explaining.
 
