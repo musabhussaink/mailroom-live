@@ -1,4 +1,5 @@
 # Delivering: sending one email to the practice email server and reading it back.
+# send_email_async is the same send for code that runs many at once (send_all.py).
 # This is an edge: the server's answers come in from outside, so every body goes
 # through a model before it is used. Both guards run inside the functions that
 # send, so no caller can skip them.
@@ -122,21 +123,17 @@ def refused_email(response: httpx.Response) -> str:
     return "the server refused the email: " + error.message
 
 
-def send_email(
-    client: httpx.Client, url: str, key: str, to: str, subject: str, text: str
-) -> SendResult:
-    guard_problem: str = check_server_url(url)
-    if guard_problem == "":
-        guard_problem = check_recipient(to)
-    if guard_problem != "":
-        return SendResult(status_code=None, email_id=None, problem=guard_problem)
-    try:
-        response: httpx.Response = client.post(
-            url + "/emails", headers=auth_headers(key), json=email_body(to, subject, text)
-        )
-    # Any failure to talk to the server at all: refused, timed out, cut off.
-    except httpx.TransportError:
-        return SendResult(status_code=None, email_id=None, problem=not_running(url))
+def send_guard_problem(url: str, to: str) -> str:
+    # "" means both guards allow it; otherwise the first refusal.
+    problem: str = check_server_url(url)
+    if problem == "":
+        problem = check_recipient(to)
+    return problem
+
+
+def send_result(response: httpx.Response) -> SendResult:
+    # Shared by send_email and send_email_async, so both handle every status
+    # the same way.
     # Each status on purpose, and never a retry: a 4xx means the request itself
     # is wrong, so sending it again gets the same answer.
     if response.status_code == 422:
@@ -157,6 +154,39 @@ def send_email(
             problem="the answer has no email id: " + response.text,
         )
     return SendResult(status_code=response.status_code, email_id=sent.id, problem="")
+
+
+def send_email(
+    client: httpx.Client, url: str, key: str, to: str, subject: str, text: str
+) -> SendResult:
+    guard_problem: str = send_guard_problem(url, to)
+    if guard_problem != "":
+        return SendResult(status_code=None, email_id=None, problem=guard_problem)
+    try:
+        response: httpx.Response = client.post(
+            url + "/emails", headers=auth_headers(key), json=email_body(to, subject, text)
+        )
+    # Any failure to talk to the server at all: refused, timed out, cut off.
+    except httpx.TransportError:
+        return SendResult(status_code=None, email_id=None, problem=not_running(url))
+    return send_result(response)
+
+
+# The same send for an httpx.AsyncClient: while this one waits for its answer,
+# other sends can run.
+async def send_email_async(
+    client: httpx.AsyncClient, url: str, key: str, to: str, subject: str, text: str
+) -> SendResult:
+    guard_problem: str = send_guard_problem(url, to)
+    if guard_problem != "":
+        return SendResult(status_code=None, email_id=None, problem=guard_problem)
+    try:
+        response: httpx.Response = await client.post(
+            url + "/emails", headers=auth_headers(key), json=email_body(to, subject, text)
+        )
+    except httpx.TransportError:
+        return SendResult(status_code=None, email_id=None, problem=not_running(url))
+    return send_result(response)
 
 
 def get_email(client: httpx.Client, url: str, key: str, email_id: str) -> EmailStatusResult:

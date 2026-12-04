@@ -2,8 +2,10 @@
 # the clock or exits; the other modules just return values.
 # Run with: uv run mailroom subscribers
 
+import asyncio
 import os
 import sys
+import time
 from datetime import date
 
 import httpx
@@ -18,7 +20,8 @@ from mailroom.deliver import (
     send_email,
 )
 from mailroom.issue import Issue, read_issue
-from mailroom.send import PlanResult, fill_text, plan_send
+from mailroom.send import PlanResult, SendPlan, fill_text, plan_send
+from mailroom.send_all import send_at_once, send_one_by_one
 from mailroom.subscribers import (
     SubscriberFile,
     next_send,
@@ -34,6 +37,8 @@ USAGE: str = (
     + "  uv run mailroom check <issue file>\n"
     + "  uv run mailroom import <signups file> [--run-date YYYY-MM-DD]\n"
     + "  uv run mailroom send <issue file> --dry-run [--run-date YYYY-MM-DD]\n"
+    + "  uv run mailroom send <issue file> --latency SECONDS [--at-once N]"
+    + " [--run-date YYYY-MM-DD]\n"
     + "  uv run mailroom send-one <issue file> --to <address>"
 )
 
@@ -129,34 +134,115 @@ def main() -> None:
         stop_on_problems(signups, args[2])
         print(problem_summary(signups, args[2]))
     elif command == "send" and len(args) > 2:
-        # Nothing can really be sent yet, so a run without --dry-run is refused
-        # before anything is read or written.
-        if "--dry-run" not in args:
-            print("Only --dry-run is supported for now: nothing is sent yet.")
+        # A real send needs --latency, so a plain `send` can't go out by accident.
+        if "--dry-run" not in args and option_value(args, "--latency") == "":
+            print("Use --dry-run to plan, or --latency SECONDS to send the plan.")
             sys.exit(2)
-        recipients: SubscriberFile = read_subscribers(SUBSCRIBERS_PATH, run_date)
-        stop_on_problems(recipients, SUBSCRIBERS_PATH)
-        result: PlanResult = plan_send(
-            read_issue(args[2]), recipients.subscribers, run_date
-        )
-        for problem in result.problems:
-            print(problem)
-        if result.plan is None:
-            sys.exit(1)
-        os.makedirs(OUTBOX_FOLDER, exist_ok=True)
-        with open(PLAN_PATH, "w", encoding="utf-8") as plan_file:
-            plan_file.write(result.plan.model_dump_json(indent=2) + "\n")
-        print(
-            "Planned "
-            + str(len(result.plan.entries))
-            + " emails in "
-            + PLAN_PATH
-            + " (dry run: nothing sent)"
-        )
+        plan: SendPlan = plan_or_stop(args[2], run_date)
+        if "--dry-run" in args:
+            os.makedirs(OUTBOX_FOLDER, exist_ok=True)
+            with open(PLAN_PATH, "w", encoding="utf-8") as plan_file:
+                plan_file.write(plan.model_dump_json(indent=2) + "\n")
+            print(
+                "Planned "
+                + str(len(plan.entries))
+                + " emails in "
+                + PLAN_PATH
+                + " (dry run: nothing sent)"
+            )
+        else:
+            send_plan(plan, option_value(args, "--latency"), option_value(args, "--at-once"))
     elif command == "send-one" and len(args) > 2 and option_value(args, "--to") != "":
         send_one(args[2], option_value(args, "--to"))
     else:
         print(USAGE)
+
+
+def plan_or_stop(issue_path: str, run_date: date) -> SendPlan:
+    recipients: SubscriberFile = read_subscribers(SUBSCRIBERS_PATH, run_date)
+    stop_on_problems(recipients, SUBSCRIBERS_PATH)
+    result: PlanResult = plan_send(read_issue(issue_path), recipients.subscribers, run_date)
+    for problem in result.problems:
+        print(problem)
+    if result.plan is None:
+        sys.exit(1)
+    return result.plan
+
+
+def number_or_stop(text: str, option: str) -> float:
+    # A mistyped option is the user's mistake: one sentence and exit 2.
+    try:
+        value: float = float(text)
+    except ValueError:
+        print(option + " must be a number, got '" + text + "'")
+        sys.exit(2)
+    if value < 0:
+        print(option + " must be zero or more, got '" + text + "'")
+        sys.exit(2)
+    return value
+
+
+def limit_or_stop(text: str) -> int:
+    try:
+        limit: int = int(text)
+    except ValueError:
+        print("--at-once must be a whole number, got '" + text + "'")
+        sys.exit(2)
+    # A limit of 0 would let nothing in, so the run would wait forever.
+    if limit < 1:
+        print("--at-once must be 1 or more, got '" + text + "'")
+        sys.exit(2)
+    return limit
+
+
+def send_plan(plan: SendPlan, latency_text: str, at_once_text: str) -> None:
+    url: str = os.environ.get("RESEND_API_URL", DEFAULT_API_URL)
+    key: str = os.environ.get("RESEND_API_KEY", DEFAULT_API_KEY)
+    # Refused before anything is sent; every send checks again.
+    refusal: str = check_server_url(url)
+    if refusal != "":
+        print(refusal)
+        sys.exit(2)
+    latency: float = number_or_stop(latency_text, "--latency")
+    # The clock is read here, in commands.py, never in send_all.py.
+    started: float = time.perf_counter()
+    if at_once_text == "":
+        how: str = "one by one"
+        with httpx.Client() as client:
+            results: list[SendResult] = send_one_by_one(client, url, key, plan.entries, latency)
+    else:
+        limit: int = limit_or_stop(at_once_text)
+        how = "at most " + str(limit) + " at once"
+        results = asyncio.run(send_all_at_once(plan, url, key, latency, limit))
+    milliseconds: int = int((time.perf_counter() - started) * 1000)
+    sent_count: int = 0
+    position: int = 0
+    while position < len(results):
+        if results[position].problem == "":
+            sent_count += 1
+        else:
+            print(plan.entries[position].to + ": " + results[position].problem)
+        position += 1
+    print(
+        "Sent "
+        + str(sent_count)
+        + " of "
+        + str(len(plan.entries))
+        + " emails "
+        + how
+        + " in "
+        + str(milliseconds)
+        + " ms"
+    )
+    if sent_count < len(plan.entries):
+        sys.exit(1)
+
+
+async def send_all_at_once(
+    plan: SendPlan, url: str, key: str, latency: float, limit: int
+) -> list[SendResult]:
+    async with httpx.AsyncClient() as client:
+        return await send_at_once(client, url, key, plan.entries, latency, limit)
 
 
 def send_one(issue_path: str, to: str) -> None:

@@ -18,7 +18,7 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 
 ## 2. Learning progress
 
-**Current position: finished Lesson 14.7 (JSON and REST APIs).**
+**Current position: finished Lesson 14.8 (Async and await).**
 
 | Lesson | Title | Status |
 |---|---|---|
@@ -41,13 +41,13 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 | 14.5 | What a schema holds, and what it lets through | done |
 | 14.6 | Errors as design | done |
 | 14.7 | JSON and REST APIs | done |
-| 14.8 | Async and await | next |
-| 14.9 | Reading SDK-shaped code | |
+| 14.8 | Async and await | done |
+| 14.9 | Reading SDK-shaped code | next |
 | 14.10 | How today's tools realize it | |
 
 Update this table (and the allowed-concepts list below) whenever Musab finishes a lesson.
 
-## 3. Allowed concepts (taught up to 14.7)
+## 3. Allowed concepts (taught up to 14.8)
 
 Use **only** these in project code:
 
@@ -95,10 +95,10 @@ Use **only** these in project code:
   our own project files, nothing else).
 - **Command-line words:** `import sys` and `sys.argv` (a list: `[0]` is the file that
   was run, `[1]` onwards are the words typed after it). `sys`, `datetime`, (from 14.2)
-  `typing` and `dataclasses` are the only modules from outside the project allowed so far,
-  plus `os` for `os.makedirs` and `os.environ.get` only, and the `pydantic` and `httpx`
-  packages (see "Pydantic models", "Writing the send plan", "Environment variables" and
-  "httpx requests" below).
+  `typing`, `dataclasses`, (from 14.8) `asyncio` and `time` are the only modules from
+  outside the project allowed so far, plus `os` for `os.makedirs` and `os.environ.get`
+  only, and the `pydantic` and `httpx` packages (see "Pydantic models", "Writing the send
+  plan", "Environment variables", "httpx requests" and "Async and await" below).
 - **Exit codes:** `sys.exit(1)` stops the program at once and hands the shell an exit
   code: `0` means fine, anything else means a problem (scripts and CI read it).
   `echo $?` shows the last command's exit code. Only the CLI (`commands.main`) exits.
@@ -326,18 +326,43 @@ Use **only** these in project code:
   (`request.method`, `str(request.url)`, `request.headers["Authorization"]`). Passing
   a method as a value (`MockTransport(self.handle)`) works like passing a `lambda` as a
   sort key.
+- **Async and await (14.8):** most of a send is *waiting* for the server. `async def`
+  makes a function that can pause; `await` marks each place it pauses (`await
+  asyncio.sleep(0.3)`, `await client.post(...)`), and while one waits, others run.
+  Calling an `async def` gives a coroutine (work not started yet); `asyncio.run(...)`
+  starts the async part from ordinary code (in `commands.py`, and in tests, so tests stay
+  plain functions with no extra pytest plugin). `time.sleep(0.3)` blocks: nothing else
+  runs during it. An async function can only be awaited from another async function.
+  TypeScript's `async` / `await` and `Promise.all` are the twins (recognising only).
+- **Running many at once with a limit (14.8, used by `mailroom send --at-once N`):**
+  `asyncio.gather(*sends)` runs a list of coroutines together and hands back their
+  results **in the order they were listed**, not the order they finished (`*` hands the
+  list's items over one by one). `gate = asyncio.Semaphore(5)` plus `async with gate:`
+  lets at most 5 in at a time; the rest wait their turn. Why limit: a server (and our
+  computer) can take only so many requests at once, and too many get refused (`429`) or
+  slow everything down. `httpx.AsyncClient` is the async twin of `httpx.Client`
+  (`async with httpx.AsyncClient() as client:`, `await client.post(...)`), and
+  `MockTransport` takes an `async def handle(...)` for it in tests.
+- **Timing a run (with `--latency`):** `time.perf_counter()` is a stopwatch reading in
+  seconds (a `float`); the difference between two readings is how long the code between
+  them took. It is a clock, so only `commands.py` reads it. `int(seconds * 1000)` turns
+  it into whole milliseconds for printing.
+- **Latency:** the wait before each answer arrives. `--latency 0.3` waits 0.3 seconds
+  before each request, standing in for a slow network, so the difference between one by
+  one and at once is easy to see. Seconds are a `float` (allowed: this isn't money).
 
 ### Not yet allowed (ask first)
 
 Not taught yet, so **do not use** without Musab's go-ahead: f-strings, `import` of
 anything outside the project other than `sys`, `datetime`, `typing.Literal`,
-`dataclasses.dataclass`, `os` (for `os.makedirs` and `os.environ.get`), `pydantic` and
-`httpx`, `pathlib`, `datetime.now()`,
+`dataclasses.dataclass`, `os` (for `os.makedirs` and `os.environ.get`), `asyncio`, `time`,
+`pydantic` and `httpx`, `pathlib`, `datetime.now()`,
 `strftime` / `strptime`, timezones, `cast`, any other `os` use,
 file writing outside `commands.py`, inheritance (writing
 `class X(Parent):` ourselves), third-party libraries other than `pydantic` and `httpx`,
 reading `.env` files (e.g. `python-dotenv`), network calls to anything but the local
-practice server, `async` / `await`, pytest features beyond plain test functions
+practice server, `async` / `await` beyond the shapes above (task groups, timeouts,
+cancellation), pytest features beyond plain test functions
 and `assert` (fixtures, `parametrize`, `pytest.raises`).
 
 **Rule:** if something new would genuinely help, **stop and name it in one line**
@@ -462,6 +487,7 @@ environment variables (`.env.example` shows them; real values never go in git):
 | Check an issue against `docs/email-rules.md` | `uv run mailroom check docs/issue-01.md` (prints each problem and exits 1, or prints `OK` and exits 0) |
 | Import new signups | `uv run mailroom import data/new-signups.csv [--run-date 2026-11-20]` (prints `line N  field: message` per problem and a `2 good, 6 problems in ...` line, exits 1 if any; a missing file or wrong columns prints one sentence and exits 2) |
 | Plan a send (dry run) | `uv run mailroom send docs/issue-01.md --dry-run [--run-date 2026-12-07]` (checks the issue first: problems print and exit 1, no plan; otherwise writes `outbox/plan.json`, one entry per subscriber. Without `--dry-run` it refuses and exits 2) |
+| Send the whole plan (practice server) | `uv run mailroom send docs/issue-01.md --run-date 2026-12-07 --latency 0.3 [--at-once 5]` (builds the plan like `--dry-run`, waits the latency before each request, sends one by one, or at most N at once with `--at-once N`; prints each failed recipient and `Sent 24 of 24 emails ... in N ms`, exits 1 if any failed. A bad `--latency` / `--at-once` or a non-localhost server exits 2) |
 | Send one email (practice server) | `uv run mailroom send-one docs/issue-01.md --to delivered@resend.dev` (refuses a non-localhost server or a recipient outside `@example.com` / `@resend.dev` and exits 2; issue problems exit 1; otherwise prints the status code and id, reads the email back and prints its status. `{{first_name}}` becomes `there`) |
 | Run the tests | `uv run pytest` (add `-v` to see each test's name) |
 | Type check (strict) | `uv run pyright` |
@@ -491,6 +517,7 @@ mailroom-live/
 │       ├── checks.py         # the rules in docs/email-rules.md
 │       ├── send.py           # the send plan: one filled-in email per subscriber
 │       ├── deliver.py        # sending one email to the practice server and reading it back
+│       ├── send_all.py       # sending a whole plan: one by one, or at most N at once
 │       └── commands.py       # the command line: the only module that prints
 ├── tests/
 │   ├── test_mailroom.py      # subscribers, dates and option_value (uv run pytest)
@@ -500,6 +527,7 @@ mailroom-live/
 │   ├── test_signups.py       # reading a file into good subscribers and problems (line + field)
 │   ├── test_send.py          # the send plan: 24 entries, nothing unfilled, no plan on a bad issue
 │   ├── test_deliver.py       # send-one: both guards, what is sent, the answers (fake server)
+│   ├── test_send_all.py      # sending at once: the order is kept, never more than 5, really 5 together
 │   └── data/
 │       ├── wrong-columns.csv # a file whose header is wrong, for the exit-2 test
 │       └── short-row.csv     # one row with 5 columns between two good rows
@@ -584,6 +612,18 @@ lesson calls for them.
   running and how to start it. Any other status shows `server answered <code>: <body>`.
   A 4xx means the request itself is wrong, so sending it again gets the same answer;
   nothing in the code retries. Tests check each request is sent exactly once.
+  `send_email` and `send_email_async` share one `send_result`, so both handle every
+  status the same way.
+- **Send with a limit on how many at once.** Sending many emails together always goes
+  through an `asyncio.Semaphore` (`send_at_once` in `send_all.py`, `--at-once N`, 1 or
+  more), never a bare `gather` over the whole list: the practice server, and any real
+  one, can take only so many requests at once. Results come back in the plan's order, so
+  each result still lines up with its recipient. The wait (`--latency`) sits inside the
+  limit, every send still goes through both guards, and nothing is retried. Tests check
+  the order, the limit and that the limit is really reached, against a slow fake
+  server. Checked live on 2026-12-04 with
+  `--latency 0.3`: one by one about 7.4 s, `--at-once 5` about 1.6 s, and each of the 24
+  subscribers got exactly one email per run.
 - Money is always whole cents in an `int`.
 - **Dates: only the CLI may read today's date.** `date.today()` is called only inside
   `main()` in `commands.py`, and only when `--run-date` isn't given. Every
