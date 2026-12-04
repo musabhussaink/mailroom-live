@@ -18,7 +18,7 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 
 ## 2. Learning progress
 
-**Current position: finished Lesson 14.8 (Async and await).**
+**Current position: finished Lesson 14.9 (Reading SDK-shaped code).**
 
 | Lesson | Title | Status |
 |---|---|---|
@@ -42,12 +42,12 @@ truth for how agents (Claude Code, Codex, etc.) work here.
 | 14.6 | Errors as design | done |
 | 14.7 | JSON and REST APIs | done |
 | 14.8 | Async and await | done |
-| 14.9 | Reading SDK-shaped code | next |
-| 14.10 | How today's tools realize it | |
+| 14.9 | Reading SDK-shaped code | done |
+| 14.10 | How today's tools realize it | next |
 
 Update this table (and the allowed-concepts list below) whenever Musab finishes a lesson.
 
-## 3. Allowed concepts (taught up to 14.8)
+## 3. Allowed concepts (taught up to 14.9)
 
 Use **only** these in project code:
 
@@ -350,6 +350,28 @@ Use **only** these in project code:
 - **Latency:** the wait before each answer arrives. `--latency 0.3` waits 0.3 seconds
   before each request, standing in for a slow network, so the difference between one by
   one and at once is easy to see. Seconds are a `float` (allowed: this isn't money).
+- **SDKs (14.9):** an SDK is a company's package that makes the requests for us and
+  waits for the answers. Read it by its shapes first, then check what it covers and what
+  we still have to add at our edge.
+- **The five SDK shapes (14.9, recognising only):** name each shape and say in one line
+  what it does for the caller.
+  1. **Client class** (from 14.3): one object holds the connection and settings
+     (`client = ApClient(...)`; TypeScript `new ApClient(...)`).
+  2. **Async method** (from 14.8): `await client.vendors()` (same in TypeScript).
+  3. **Generator:** a function with `yield` hands back items one at a time, e.g. one
+     page after another; read with `async for invoice in client.invoices():`
+     (TypeScript `function*` / `yield`, read with `for await`). A `break` stops it early,
+     so later pages are never fetched.
+  4. **Context manager:** `async with ApClient(...) as client:` closes what it opened on
+     the way out, even after an error or a `break` (TypeScript `await using client = ...`).
+  5. **Wrapper / decorator:** the `@retry_once` line above a function wraps it in extra
+     behavior, such as retrying (`@dataclass` is one too; TypeScript
+     `withRetry(() => ...)`).
+- **Checking an SDK against what we know (14.9):** ask what each wrapper does, for which
+  errors, how many times, and which methods it goes around. Then check it against
+  14.4–14.8: does it validate each answer's shape, retry only `429` / `503` (never a
+  4xx like `401`), set a time limit on every call, and close what it opens? Whatever it
+  leaves out (the schema, a deadline) is ours to add at the edge.
 
 ### Not yet allowed (ask first)
 
@@ -362,7 +384,8 @@ file writing outside `commands.py`, inheritance (writing
 `class X(Parent):` ourselves), third-party libraries other than `pydantic` and `httpx`,
 reading `.env` files (e.g. `python-dotenv`), network calls to anything but the local
 practice server, `async` / `await` beyond the shapes above (task groups, timeouts,
-cancellation), pytest features beyond plain test functions
+cancellation), writing our own generators (`yield`, `async for` over our own function)
+or decorators (`@something` other than `@dataclass`), pytest features beyond plain test functions
 and `assert` (fixtures, `parametrize`, `pytest.raises`).
 
 **Rule:** if something new would genuinely help, **stop and name it in one line**
