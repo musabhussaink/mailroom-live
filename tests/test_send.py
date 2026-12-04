@@ -7,14 +7,14 @@
 from datetime import date
 
 from mailroom.issue import Issue, parse_issue, read_issue
-from mailroom.send import PlanResult, plan_send
+from mailroom.send import PlanResult, idempotency_key, plan_send
 from mailroom.subscribers import SubscriberFile, read_subscribers
 
 RUN_DATE: date = date(2026, 12, 7)
 
 subscriber_file: SubscriberFile = read_subscribers("data/subscribers.csv", RUN_DATE)
 result: PlanResult = plan_send(
-    read_issue("docs/issue-01.md"), subscriber_file.subscribers, RUN_DATE
+    read_issue("docs/issue-01.md"), subscriber_file.subscribers, RUN_DATE, "docs/issue-01.md"
 )
 
 
@@ -52,5 +52,44 @@ def test_issue_that_fails_the_check_gives_no_plan() -> None:
         + "You're getting this because you joined the Kettlebird Tea waitlist.\n"
         + "Kettlebird Tea, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
     )
-    bad_result: PlanResult = plan_send(bad_issue, subscriber_file.subscribers, RUN_DATE)
+    bad_result: PlanResult = plan_send(
+        bad_issue, subscriber_file.subscribers, RUN_DATE, "docs/bad-issue.md"
+    )
     assert bad_result.plan is None
+
+
+# The idempotency key: the issue file's name and the recipient (Musab's cases).
+
+
+def test_key_is_the_issue_name_and_the_recipient() -> None:
+    assert idempotency_key("docs/issue-01.md", "ayesha@example.com") == (
+        "issue-01:ayesha@example.com"
+    )
+
+
+def test_key_is_the_same_however_the_path_is_typed() -> None:
+    assert idempotency_key("./docs/issue-01.md", "ayesha@example.com") == (
+        "issue-01:ayesha@example.com"
+    )
+
+
+def test_another_recipient_gets_another_key() -> None:
+    assert idempotency_key("docs/issue-01.md", "omar@example.com") != idempotency_key(
+        "docs/issue-01.md", "ayesha@example.com"
+    )
+
+
+def test_another_issue_gets_another_key() -> None:
+    assert idempotency_key("docs/issue-02.md", "ayesha@example.com") != idempotency_key(
+        "docs/issue-01.md", "ayesha@example.com"
+    )
+
+
+def test_every_entry_has_a_key_and_all_24_differ() -> None:
+    assert result.plan is not None
+    keys: list[str] = [entry.idempotency_key for entry in result.plan.entries]
+    assert len(keys) == 24
+    assert "" not in keys
+    # A key that appears again later in the list is a repeat.
+    repeated: list[str] = [key for key in keys if key in keys[keys.index(key) + 1 :]]
+    assert repeated == []

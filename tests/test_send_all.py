@@ -12,12 +12,20 @@ import asyncio
 import httpx
 
 from mailroom.deliver import SendResult
+from pydantic import BaseModel
+
 from mailroom.send import Entry
 from mailroom.send_all import send_at_once
 
 SERVER_URL: str = "http://localhost:4000"
 KEY: str = "re_practice"
 NO_LATENCY: float = 0.0
+NO_WAITS: list[float] = [0.0, 0.0]
+
+
+# The part of a sent body the fake server reads: who it is for.
+class SentTo(BaseModel):
+    to: str
 
 
 class SlowFakeServer:
@@ -32,7 +40,7 @@ class SlowFakeServer:
         if self.in_flight > self.most_at_once:
             self.most_at_once = self.in_flight
         # The body we sent is checked like any other JSON; "from" is ignored.
-        sent: Entry = Entry.model_validate_json(request.content)
+        sent: SentTo = SentTo.model_validate_json(request.content)
         await asyncio.sleep(self.seconds_by_address[sent.to])
         self.in_flight -= 1
         # The id is the recipient, so a test can see whose answer is where.
@@ -43,7 +51,10 @@ class SlowFakeServer:
 
 
 def entries_for(addresses: list[str]) -> list[Entry]:
-    return [Entry(to=address, subject="Hello", text="Hi there") for address in addresses]
+    return [
+        Entry(to=address, subject="Hello", text="Hi there", idempotency_key="test:" + address)
+        for address in addresses
+    ]
 
 
 def reader_addresses(count: int) -> list[str]:
@@ -59,7 +70,7 @@ async def send_through(
     server: SlowFakeServer, entries: list[Entry], limit: int
 ) -> list[SendResult]:
     async with server.client() as client:
-        return await send_at_once(client, SERVER_URL, KEY, entries, NO_LATENCY, limit)
+        return await send_at_once(client, SERVER_URL, KEY, entries, NO_LATENCY, limit, NO_WAITS)
 
 
 def test_at_once_keeps_the_plan_order() -> None:

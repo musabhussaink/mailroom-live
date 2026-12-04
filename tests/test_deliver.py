@@ -24,6 +24,8 @@ from mailroom.send import fill_text
 
 SERVER_URL: str = "http://localhost:4000"
 KEY: str = "re_practice"
+IDEMPOTENCY_KEY: str = "issue-01:delivered@resend.dev"
+NO_WAITS: list[float] = [0.0, 0.0]
 
 
 class FakeServer:
@@ -46,7 +48,7 @@ def refuse_connection(request: httpx.Request) -> httpx.Response:
 
 
 def send_to(server: FakeServer, url: str, to: str) -> SendResult:
-    return send_email(server.client(), url, KEY, to, "Hello", "Hi there")
+    return send_email(server.client(), url, KEY, to, "Hello", "Hi there", IDEMPOTENCY_KEY, NO_WAITS)
 
 
 # The address guard
@@ -179,7 +181,14 @@ def test_send_with_a_200_but_no_id_gives_a_problem() -> None:
 def test_send_when_the_server_is_not_running_gives_a_problem() -> None:
     client: httpx.Client = httpx.Client(transport=httpx.MockTransport(refuse_connection))
     result: SendResult = send_email(
-        client, SERVER_URL, KEY, "delivered@resend.dev", "Hello", "Hi there"
+        client,
+        SERVER_URL,
+        KEY,
+        "delivered@resend.dev",
+        "Hello",
+        "Hi there",
+        IDEMPOTENCY_KEY,
+        NO_WAITS,
     )
     assert result.status_code is None
     assert result.email_id is None
@@ -279,7 +288,14 @@ def test_get_email_with_a_404_is_never_retried() -> None:
 def test_send_with_no_server_says_how_to_start_it() -> None:
     client: httpx.Client = httpx.Client(transport=httpx.MockTransport(refuse_connection))
     result: SendResult = send_email(
-        client, SERVER_URL, KEY, "delivered@resend.dev", "Hello", "Hi there"
+        client,
+        SERVER_URL,
+        KEY,
+        "delivered@resend.dev",
+        "Hello",
+        "Hi there",
+        IDEMPOTENCY_KEY,
+        NO_WAITS,
     )
     assert result.problem == (
         "the practice server is not running at http://localhost:4000."
