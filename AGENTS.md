@@ -435,7 +435,14 @@ uv sync                      # create .venv and install dev tools from uv.lock
 uv run mailroom              # run the program (prints its usage)
 ```
 
-`mailroom send-one` talks to the local practice email server. It reads two
+`mailroom send-one` talks to the local practice email server (the `emulate` package
+from npm; stop it with Ctrl+C):
+
+```bash
+npx emulate@0.12.3 start --service resend   # serves http://localhost:4000
+```
+
+It reads two
 environment variables (`.env.example` shows them; real values never go in git):
 
 | Variable | Default | What |
@@ -570,6 +577,13 @@ lesson calls for them.
   `check_recipient` refuses anyone outside `@example.com` / `@resend.dev`. Both run
   inside `send_email` / `get_email`, so no caller can skip them. Never loosen either
   guard without Musab's go-ahead.
+- **Handle each status on purpose. Never retry a 4xx.** Every status code we expect
+  gets its own branch and its own plain message: in `deliver.py` a `422` shows the
+  server's own `message` (read through the `ServerError` model), a `404` from
+  `get_email` names the unknown id, and no connection says the practice server is not
+  running and how to start it. Any other status shows `server answered <code>: <body>`.
+  A 4xx means the request itself is wrong, so sending it again gets the same answer;
+  nothing in the code retries. Tests check each request is sent exactly once.
 - Money is always whole cents in an `int`.
 - **Dates: only the CLI may read today's date.** `date.today()` is called only inside
   `main()` in `commands.py`, and only when `--run-date` isn't given. Every

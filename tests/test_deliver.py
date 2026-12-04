@@ -225,6 +225,77 @@ def test_get_email_from_a_refused_address_sends_nothing() -> None:
     assert len(server.requests) == 0
 
 
+# Each failure on purpose. Musab's acceptance: a 422 shows the server's
+# message and is never retried, a 404 says the id is unknown, and no
+# connection says the practice server is not running and how to start it.
+# The agent picked the exact wording; it is Musab's to review.
+
+
+def test_send_with_a_422_shows_the_servers_message() -> None:
+    server: FakeServer = FakeServer(
+        422,
+        '{"statusCode": 422, "name": "validation_error",'
+        ' "message": "Missing required field: subject"}',
+    )
+    result: SendResult = send_to(server, SERVER_URL, "delivered@resend.dev")
+    assert result.status_code == 422
+    assert result.email_id is None
+    assert result.problem == "the server refused the email: Missing required field: subject"
+
+
+def test_send_with_a_422_is_never_retried() -> None:
+    server: FakeServer = FakeServer(
+        422,
+        '{"statusCode": 422, "name": "validation_error",'
+        ' "message": "Missing required field: subject"}',
+    )
+    send_to(server, SERVER_URL, "delivered@resend.dev")
+    assert len(server.requests) == 1
+
+
+def test_send_with_a_422_and_no_message_shows_the_raw_answer() -> None:
+    server: FakeServer = FakeServer(422, "oops")
+    result: SendResult = send_to(server, SERVER_URL, "delivered@resend.dev")
+    assert result.status_code == 422
+    assert result.problem == "server answered 422: oops"
+
+
+def test_get_email_with_a_404_says_the_id_is_unknown() -> None:
+    server: FakeServer = FakeServer(
+        404, '{"statusCode": 404, "name": "not_found", "message": "Email not found"}'
+    )
+    result: EmailStatusResult = get_email(server.client(), SERVER_URL, KEY, "missing-id")
+    assert result.problem == "unknown email id 'missing-id': the server has no email with it"
+
+
+def test_get_email_with_a_404_is_never_retried() -> None:
+    server: FakeServer = FakeServer(
+        404, '{"statusCode": 404, "name": "not_found", "message": "Email not found"}'
+    )
+    get_email(server.client(), SERVER_URL, KEY, "missing-id")
+    assert len(server.requests) == 1
+
+
+def test_send_with_no_server_says_how_to_start_it() -> None:
+    client: httpx.Client = httpx.Client(transport=httpx.MockTransport(refuse_connection))
+    result: SendResult = send_email(
+        client, SERVER_URL, KEY, "delivered@resend.dev", "Hello", "Hi there"
+    )
+    assert result.problem == (
+        "the practice server is not running at http://localhost:4000."
+        " Start it with: npx emulate@0.12.3 start --service resend"
+    )
+
+
+def test_get_email_with_no_server_says_how_to_start_it() -> None:
+    client: httpx.Client = httpx.Client(transport=httpx.MockTransport(refuse_connection))
+    result: EmailStatusResult = get_email(client, SERVER_URL, KEY, "abc-123")
+    assert result.problem == (
+        "the practice server is not running at http://localhost:4000."
+        " Start it with: npx emulate@0.12.3 start --service resend"
+    )
+
+
 # The text of the one email
 
 

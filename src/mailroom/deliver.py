@@ -17,6 +17,8 @@ ALLOWED_HOST: str = "localhost"
 # The "@" is part of each ending, so x@resend.dev.evil.com and
 # x@mail.example.com don't match.
 ALLOWED_ENDINGS: list[str] = ["@example.com", "@resend.dev"]
+# The practice server is the emulate package from npm; this is how it starts.
+START_COMMAND: str = "npx emulate@0.12.3 start --service resend"
 
 
 class Recipient(BaseModel):
@@ -40,6 +42,13 @@ class EmailStatus(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     status: str = Field(min_length=1)
+
+
+# The part of an error answer we show. Only the 422 branch reads it.
+class ServerError(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    message: str = Field(min_length=1)
 
 
 # status_code is None when no answer came back at all.
@@ -100,6 +109,19 @@ def server_said(response: httpx.Response) -> str:
     return "server answered " + str(response.status_code) + ": " + response.text
 
 
+def not_running(url: str) -> str:
+    return "the practice server is not running at " + url + ". Start it with: " + START_COMMAND
+
+
+def refused_email(response: httpx.Response) -> str:
+    # The body is outside data too; without a message we show it as it came.
+    try:
+        error: ServerError = ServerError.model_validate_json(response.text)
+    except ValidationError:
+        return server_said(response)
+    return "the server refused the email: " + error.message
+
+
 def send_email(
     client: httpx.Client, url: str, key: str, to: str, subject: str, text: str
 ) -> SendResult:
@@ -114,10 +136,12 @@ def send_email(
         )
     # Any failure to talk to the server at all: refused, timed out, cut off.
     except httpx.TransportError:
+        return SendResult(status_code=None, email_id=None, problem=not_running(url))
+    # Each status on purpose, and never a retry: a 4xx means the request itself
+    # is wrong, so sending it again gets the same answer.
+    if response.status_code == 422:
         return SendResult(
-            status_code=None,
-            email_id=None,
-            problem="could not reach " + url + " (is the practice server running?)",
+            status_code=response.status_code, email_id=None, problem=refused_email(response)
         )
     # Check the status before reading the body: an error body is not an email.
     if response.status_code != 200:
@@ -145,10 +169,13 @@ def get_email(client: httpx.Client, url: str, key: str, email_id: str) -> EmailS
         )
     # Any failure to talk to the server at all: refused, timed out, cut off.
     except httpx.TransportError:
+        return EmailStatusResult(status_code=None, status=None, problem=not_running(url))
+    # The practice server answers 404 for an id it doesn't have; never retried.
+    if response.status_code == 404:
         return EmailStatusResult(
-            status_code=None,
+            status_code=response.status_code,
             status=None,
-            problem="could not reach " + url + " (is the practice server running?)",
+            problem="unknown email id '" + email_id + "': the server has no email with it",
         )
     if response.status_code != 200:
         return EmailStatusResult(
